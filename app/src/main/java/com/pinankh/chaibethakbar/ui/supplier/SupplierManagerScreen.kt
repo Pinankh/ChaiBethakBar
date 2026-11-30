@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,7 +23,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SupplierManagerScreen(
     onNavigateBack: () -> Unit,
-    viewModel: SupplierViewModel = viewModel()
+    viewModel: SupplierViewModel = viewModel(),
+    onNavigateToPayments: () -> Unit = {}
 ) {
     val suppliers by viewModel.suppliers.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -66,10 +68,17 @@ fun SupplierManagerScreen(
                 title = { Text("Supplier Management") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 },
                 actions = {
+                    Button(
+                        onClick = onNavigateToPayments,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                    ) {
+                        Text("Supplier Payments")
+                    }
+                    Spacer(Modifier.width(8.dp))
                     Button(onClick = { showAddDialog = true }) {
                         Icon(Icons.Default.Add, null)
                         Spacer(Modifier.width(8.dp))

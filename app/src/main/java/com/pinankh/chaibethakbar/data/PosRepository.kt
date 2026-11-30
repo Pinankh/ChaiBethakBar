@@ -14,6 +14,12 @@ import com.pinankh.chaibethakbar.model.InventoryItem
 import com.pinankh.chaibethakbar.model.Supplier
 import com.google.firebase.firestore.Query
 import com.pinankh.chaibethakbar.util.TaxCalculator
+import com.pinankh.chaibethakbar.model.Purchase
+import com.pinankh.chaibethakbar.model.PurchaseLine
+import com.pinankh.chaibethakbar.model.StockMovement
+import com.pinankh.chaibethakbar.model.Recipe
+import com.pinankh.chaibethakbar.model.RecipeIngredient
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -165,6 +171,157 @@ class PosRepository private constructor(
                 trySend(orders)
             }
         awaitClose { listener.remove() }
+    }
+
+    // ------------------------------------------------------------------
+    // Purchase and Stock Movement Operations
+    // ------------------------------------------------------------------
+
+    fun getPurchasesFlow(): Flow<List<Purchase>> = callbackFlow {
+        val listener = db.collection("purchases")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val purchases = snapshot?.documents?.mapNotNull { doc ->
+                    doc.toObject(Purchase::class.java)
+                } ?: emptyList()
+                trySend(purchases)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun saveDraftPurchase(purchase: Purchase): String {
+        val ref = if (purchase.purchaseId.isBlank()) {
+            db.collection("purchases").document()
+        } else {
+            db.collection("purchases").document(purchase.purchaseId)
+        }
+        val purchaseToSave = purchase.copy(
+            purchaseId = ref.id,
+            status = "DRAFT",
+            updatedAt = Timestamp.now()
+        )
+        ref.set(purchaseToSave, SetOptions.merge()).await()
+        return ref.id
+    }
+
+    suspend fun postPurchase(purchase: Purchase) {
+        require(purchase.purchaseId.isNotBlank()) { "Purchase ID cannot be empty" }
+        
+        val purchaseRef = db.collection("purchases").document(purchase.purchaseId)
+        
+        // 1. Pre-flight state verification
+        val currentSnap = purchaseRef.get().await()
+        val currentStatus = currentSnap.toObject(Purchase::class.java)?.status ?: "DRAFT"
+        
+        if (currentStatus == "POSTED") return // Already posted, skip
+        if (currentStatus == "CANCELLED") throw IllegalStateException("Cannot post a CANCELLED purchase")
+        require(currentStatus == "DRAFT") { "Only DRAFT purchases can be posted" }
+
+        // Use a batch to post the purchase and create stock movements atomically
+        val batch = db.batch()
+        
+        // LIMITATION DOCUMENTATION (Phase 10):
+        // This client-side WriteBatch does not guarantee exactly-once posting across concurrent devices
+        // if the purchase line IDs differ (e.g., Device A and B both edit the draft uniquely and post).
+        // However, if the line IDs are identical (e.g., standard retry or exact duplicate concurrent click),
+        // the deterministic Stock Movement IDs combined with the `allow update: if false` security rule 
+        // effectively block the duplicate batch at the Firestore rules level.
+        // For absolute atomic guarantees regardless of client edits, a backend Cloud Function or
+        // server-side transaction is required.
+
+        val postedAt = Timestamp.now()
+        
+        val postedPurchase = purchase.copy(
+            status = "POSTED",
+            updatedAt = postedAt,
+            postedAt = postedAt
+        )
+        
+        batch.set(purchaseRef, postedPurchase, SetOptions.merge())
+        
+        purchase.items.forEach { line ->
+            val movementId = "${purchase.purchaseId}_${line.lineId}_IN"
+            val movementRef = db.collection("stock_movements").document(movementId)
+            val movement = StockMovement(
+                movementId = movementId,
+                inventoryItemId = line.inventoryItemId,
+                purchaseId = purchase.purchaseId,
+                movementType = "PURCHASE_IN",
+                quantityBaseUnits = line.baseQuantity,
+                itemSnapshotName = line.inventoryItemName,
+                baseUnit = line.baseUnit,
+                operationTimestamp = postedAt
+            )
+            batch.set(movementRef, movement)
+        }
+        
+        try {
+            batch.commit().await()
+        } catch (e: Exception) {
+            // 2. Post-flight verification for unknown/failed results
+            val verifySnap = purchaseRef.get().await()
+            if (verifySnap.getString("status") == "POSTED") {
+                // The operation actually succeeded (e.g. response was lost, or concurrent identical batch succeeded)
+                return 
+            }
+            throw e
+        }
+    }
+
+    suspend fun cancelPurchase(purchaseId: String) {
+        val purchaseRef = db.collection("purchases").document(purchaseId)
+        
+        // 1. Pre-flight state verification
+        val purchaseSnapshot = purchaseRef.get().await()
+        val purchase = purchaseSnapshot.toObject(Purchase::class.java)
+            ?: throw IllegalStateException("Purchase not found")
+            
+        if (purchase.status == "CANCELLED") return // Already cancelled, skip
+        if (purchase.status == "DRAFT") throw IllegalStateException("Cannot cancel a DRAFT purchase")
+        require(purchase.status == "POSTED") { "Only POSTED purchases can be cancelled" }
+        
+        val batch = db.batch()
+        val cancelledAt = Timestamp.now()
+        
+        batch.update(
+            purchaseRef,
+            mapOf(
+                "status" to "CANCELLED",
+                "updatedAt" to cancelledAt,
+                "cancelledAt" to cancelledAt
+            )
+        )
+        
+        purchase.items.forEach { line ->
+            val movementId = "${purchase.purchaseId}_${line.lineId}_REV"
+            val movementRef = db.collection("stock_movements").document(movementId)
+            val movement = StockMovement(
+                movementId = movementId,
+                inventoryItemId = line.inventoryItemId,
+                purchaseId = purchase.purchaseId,
+                movementType = "PURCHASE_REVERSAL_OUT",
+                quantityBaseUnits = line.baseQuantity,
+                itemSnapshotName = line.inventoryItemName,
+                baseUnit = line.baseUnit,
+                operationTimestamp = cancelledAt
+            )
+            batch.set(movementRef, movement)
+        }
+        
+        try {
+            batch.commit().await()
+        } catch (e: Exception) {
+            // 2. Post-flight verification for unknown/failed results
+            val verifySnap = purchaseRef.get().await()
+            if (verifySnap.getString("status") == "CANCELLED") {
+                return 
+            }
+            throw e
+        }
     }
 
     // ------------------------------------------------------------------
@@ -400,6 +557,51 @@ class PosRepository private constructor(
             throw IllegalStateException("Cannot settle a cancelled order.")
         }
 
+        val ownerId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+
+        // Fetch recipes for ingredient calculation
+        val recipesSnapshot = db.collection("recipes").get().await()
+        val recipesMap = recipesSnapshot.toObjects(Recipe::class.java).associateBy { it.menuItemId }
+
+        data class AggregatedReq(
+            val inventoryItemId: String,
+            val itemName: String,
+            val baseUnit: String,
+            var totalQty: Long,
+            val recipeId: String,
+            val recipeVersion: Int
+        )
+        val aggregatedRequirements = mutableMapOf<String, AggregatedReq>()
+
+        for (item in order.items) {
+            if (item.qty <= 0) continue
+            val recipe = recipesMap[item.menuItemId]
+            if (recipe != null) {
+                if (!recipe.isActive) {
+                    throw IllegalStateException("Recipe for '${item.name}' is inactive.")
+                }
+                for (ingredient in recipe.ingredients) {
+                    if (ingredient.quantityBaseUnits <= 0) {
+                        throw IllegalStateException("Invalid ingredient quantity in recipe for '${item.name}'.")
+                    }
+                    val reqQty = Math.multiplyExact(ingredient.quantityBaseUnits, item.qty.toLong())
+                    val existing = aggregatedRequirements[ingredient.inventoryItemId]
+                    if (existing != null) {
+                        existing.totalQty = Math.addExact(existing.totalQty, reqQty)
+                    } else {
+                        aggregatedRequirements[ingredient.inventoryItemId] = AggregatedReq(
+                            inventoryItemId = ingredient.inventoryItemId,
+                            itemName = ingredient.inventoryItemNameSnapshot,
+                            baseUnit = ingredient.baseUnitSnapshot,
+                            totalQty = reqQty,
+                            recipeId = recipe.recipeId,
+                            recipeVersion = recipe.version
+                        )
+                    }
+                }
+            }
+        }
+
         val batch = db.batch()
 
         val orderUpdates = mutableMapOf<String, Any>(
@@ -427,7 +629,144 @@ class PosRepository private constructor(
             )
         }
 
+        val operationTimestamp = Timestamp.now()
+        for ((invId, req) in aggregatedRequirements) {
+            val movementId = "saleout_${orderId}_$invId"
+            val movementRef = db.collection("stock_movements").document(movementId)
+            val movement = StockMovement(
+                movementId = movementId,
+                inventoryItemId = invId,
+                movementType = "SALE_OUT",
+                quantityBaseUnits = req.totalQty,
+                itemSnapshotName = req.itemName,
+                baseUnit = req.baseUnit,
+                reason = "SALE_CONSUMPTION",
+                ownerId = ownerId,
+                operationTimestamp = operationTimestamp,
+                orderId = orderId,
+                recipeId = req.recipeId,
+                recipeVersion = req.recipeVersion
+            )
+            batch.set(movementRef, movement)
+        }
+
+        try {
+            batch.commit().await()
+        } catch (e: Exception) {
+            val verifySnap = orderRef.get().await()
+            if (verifySnap.getString("status") == "PAID") {
+                return
+            }
+            throw e
+        }
+    }
+
+    suspend fun reverseOrder(orderId: String, reason: String) {
+        val orderRef = db.collection("orders").document(orderId)
+        val orderDoc = orderRef.get().await()
+        val order = orderDoc.toObject(PosOrder::class.java) ?: throw IllegalStateException("Order not found")
+
+        if (order.status != "PAID") {
+            throw IllegalStateException("Only PAID orders can be reversed.")
+        }
+
+        val ownerId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+        val reversedAt = Timestamp.now()
+
+        val movementsQuery = db.collection("stock_movements")
+            .whereEqualTo("orderId", orderId)
+            .whereEqualTo("movementType", "SALE_OUT")
+            .get()
+            .await()
+
+        val batch = db.batch()
+
+        batch.update(
+            orderRef, mapOf(
+                "status" to "CANCELLED",
+                "cancelReason" to "Reversed: $reason",
+                "closedAt" to reversedAt
+            )
+        )
+
+        for (doc in movementsQuery.documents) {
+            val move = doc.toObject(StockMovement::class.java) ?: continue
+            val revMovementId = "salerev_${orderId}_${move.inventoryItemId}"
+            val revRef = db.collection("stock_movements").document(revMovementId)
+            val revMovement = StockMovement(
+                movementId = revMovementId,
+                inventoryItemId = move.inventoryItemId,
+                movementType = "SALE_REVERSAL_IN",
+                quantityBaseUnits = move.quantityBaseUnits,
+                itemSnapshotName = move.itemSnapshotName,
+                baseUnit = move.baseUnit,
+                reason = "SALE_REVERSAL: $reason",
+                orderId = orderId,
+                recipeId = move.recipeId,
+                recipeVersion = move.recipeVersion,
+                ownerId = ownerId,
+                operationTimestamp = reversedAt
+            )
+            batch.set(revRef, revMovement)
+        }
+
         batch.commit().await()
+    }
+
+    // --- Recipes ---
+
+    fun observeRecipes(): Flow<List<Recipe>> = callbackFlow {
+        val listener = db.collection("recipes")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val recipes = snapshot?.toObjects(Recipe::class.java) ?: emptyList()
+                trySend(recipes)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun saveRecipe(recipe: Recipe) {
+        val recipeId = if (recipe.recipeId.isBlank()) {
+            db.collection("recipes").document().id
+        } else {
+            recipe.recipeId
+        }
+
+        val recipeRef = db.collection("recipes").document(recipeId)
+        val ownerId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+
+        val existingDoc = recipeRef.get().await()
+        val existingRecipe = existingDoc.toObject(Recipe::class.java)
+
+        val newVersion = if (existingRecipe != null) existingRecipe.version + 1 else recipe.version.coerceAtLeast(1)
+        val now = Timestamp.now()
+
+        val finalRecipe = recipe.copy(
+            recipeId = recipeId,
+            version = newVersion,
+            createdAt = existingRecipe?.createdAt ?: now,
+            updatedAt = now,
+            ownerId = ownerId.takeIf { it.isNotBlank() } ?: existingRecipe?.ownerId.orEmpty()
+        )
+
+        recipeRef.set(finalRecipe, SetOptions.merge()).await()
+    }
+
+    suspend fun deleteRecipe(recipeId: String) {
+        val movements = db.collection("stock_movements")
+            .whereEqualTo("recipeId", recipeId)
+            .limit(1)
+            .get()
+            .await()
+
+        if (!movements.isEmpty) {
+            throw IllegalStateException("Cannot delete recipe because it has been used in settled order consumption records.")
+        }
+
+        db.collection("recipes").document(recipeId).delete().await()
     }
 
     suspend fun markParcelHandedOver(orderId: String) {
@@ -501,7 +840,56 @@ class PosRepository private constructor(
             batch.set(tRef, t, SetOptions.merge())
         }
 
-        // 3. Demo Menu Items
+        // 3. Demo Menu Categories
+        val menuCategories = listOf(
+            Category("MC1", "Chai", "Hot traditional teas", "MENU", true, 1),
+            Category("MC2", "Coffee", "Hot & cold coffee brews", "MENU", true, 2),
+            Category("MC3", "Snacks", "Breads, sandwiches & bites", "MENU", true, 3),
+            Category("MC4", "Mocktails", "Refreshing coolers", "MENU", true, 4),
+            Category("MC5", "Combos", "Value combo meals", "MENU", true, 5)
+        )
+        for (cat in menuCategories) {
+            val catRef = db.collection("categories").document(cat.categoryId)
+            batch.set(catRef, cat, SetOptions.merge())
+        }
+
+        // 4. Demo Inventory Categories
+        val inventoryCategories = listOf(
+            Category("IC1", "Dairy", "Milk, butter, paneer", "INVENTORY", true, 1),
+            Category("IC2", "Spices & Tea", "Tea leaves, cardamom, masala", "INVENTORY", true, 2),
+            Category("IC3", "Bakery & Breads", "Pav, sandwich bread, buns", "INVENTORY", true, 3),
+            Category("IC4", "Packaging & Consumables", "Kulhads, cups, tissues", "INVENTORY", true, 4)
+        )
+        for (cat in inventoryCategories) {
+            val catRef = db.collection("categories").document(cat.categoryId)
+            batch.set(catRef, cat, SetOptions.merge())
+        }
+
+        // 5. Demo Suppliers
+        val suppliers = listOf(
+            Supplier("S1", "Gujarat Dairy Farm", "Ramesh Bhai", "+91 98250 12345", "", "", "14, Dairy Road", "Ahmedabad", "Gujarat", "380001", "24AAAAA1111A1Z1", "Primary milk supplier", true),
+            Supplier("S2", "Apex Tea & Spices Emporium", "Kirit Shah", "+91 98240 54321", "", "", "8, Spice Market", "Ahmedabad", "Gujarat", "380002", "24AAAAA2222A1Z2", "Tea leaves & spices", true),
+            Supplier("S3", "City Bakery & Packaging", "Imran Khan", "+91 98790 11223", "", "", "22, Industrial Area", "Ahmedabad", "Gujarat", "380003", "24AAAAA3333A1Z3", "Pav, buns & kulhads", true)
+        )
+        for (sup in suppliers) {
+            val supRef = db.collection("suppliers").document(sup.supplierId)
+            batch.set(supRef, sup, SetOptions.merge())
+        }
+
+        // 6. Demo Inventory Items
+        val inventoryItems = listOf(
+            InventoryItem("INV1", "Milk", "Fresh cow milk", "IC1", "Dairy", "INGREDIENT", "ml", "Litre", 1000L, 20000L, 5000L, 20000L, 6000L, true, "Standard milk stock"),
+            InventoryItem("INV2", "Tea Powder", "Assam CTC tea leaves", "IC2", "Spices & Tea", "INGREDIENT", "grams", "Kg", 1000L, 5000L, 1000L, 5000L, 40000L, true, "Premium chai patti"),
+            InventoryItem("INV3", "Sugar", "Crystal white sugar", "IC2", "Spices & Tea", "INGREDIENT", "grams", "Kg", 1000L, 10000L, 2000L, 10000L, 4500L, true, "Sweetener"),
+            InventoryItem("INV4", "Bun Maska / Bread", "Fresh bakery bread & buns", "IC3", "Bakery & Breads", "RESALE_PRODUCT", "pieces", "Packet", 10L, 150L, 30L, 150L, 3000L, true, "For bun maska & sandwiches"),
+            InventoryItem("INV5", "Kulhad / Paper Cup", "Traditional clay kulhad cups", "IC4", "Packaging & Consumables", "PACKAGING", "pieces", "Box", 50L, 500L, 100L, 500L, 10000L, true, "Chai serving cups")
+        )
+        for (inv in inventoryItems) {
+            val invRef = db.collection("inventory_items").document(inv.inventoryItemId)
+            batch.set(invRef, inv, SetOptions.merge())
+        }
+
+        // 7. Demo Menu Items
         val demoItems = listOf(
             MenuItem("M1", "Kulhad Masala Chai", "Chai", 4000L, "GST", 5, isVeg = true, inStock = true, sortOrder = 1),
             MenuItem("M2", "Ginger Tea", "Chai", 3000L, "GST", 5, isVeg = true, inStock = true, sortOrder = 2),
@@ -519,6 +907,44 @@ class PosRepository private constructor(
         for (m in demoItems) {
             val mRef = db.collection("menu_items").document(m.id)
             batch.set(mRef, m, SetOptions.merge())
+        }
+
+        // 8. Demo Recipes
+        val demoRecipes = listOf(
+            Recipe(
+                recipeId = "R1",
+                menuItemId = "M1",
+                menuItemNameSnapshot = "Kulhad Masala Chai",
+                recipeName = "Kulhad Masala Chai Recipe",
+                description = "Standard recipe for Chai Bathak special masala chai",
+                ingredients = listOf(
+                    RecipeIngredient("INV1", "Milk", 120L, "ml"),
+                    RecipeIngredient("INV2", "Tea Powder", 10L, "grams"),
+                    RecipeIngredient("INV3", "Sugar", 10L, "grams"),
+                    RecipeIngredient("INV5", "Kulhad / Paper Cup", 1L, "pieces")
+                ),
+                isActive = true,
+                version = 1
+            ),
+            Recipe(
+                recipeId = "R2",
+                menuItemId = "M2",
+                menuItemNameSnapshot = "Ginger Tea",
+                recipeName = "Ginger Tea Recipe",
+                description = "Standard recipe for fresh ginger tea",
+                ingredients = listOf(
+                    RecipeIngredient("INV1", "Milk", 100L, "ml"),
+                    RecipeIngredient("INV2", "Tea Powder", 8L, "grams"),
+                    RecipeIngredient("INV3", "Sugar", 8L, "grams"),
+                    RecipeIngredient("INV5", "Kulhad / Paper Cup", 1L, "pieces")
+                ),
+                isActive = true,
+                version = 1
+            )
+        )
+        for (recipe in demoRecipes) {
+            val rRef = db.collection("recipes").document(recipe.recipeId)
+            batch.set(rRef, recipe, SetOptions.merge())
         }
 
         batch.commit().await()
@@ -604,10 +1030,10 @@ class PosRepository private constructor(
     fun observeMenuCategories(): Flow<List<Category>> = callbackFlow {
         val listener = db.collection("categories")
             .whereEqualTo("categoryType", "MENU")
-            .orderBy("sortOrder")
             .addSnapshotListener { snapshot, e ->
                 if (e != null) { close(e); return@addSnapshotListener }
-                trySend(snapshot?.toObjects(Category::class.java) ?: emptyList())
+                val categories = snapshot?.toObjects(Category::class.java)?.sortedBy { it.sortOrder } ?: emptyList()
+                trySend(categories)
             }
         awaitClose { listener.remove() }
     }
@@ -615,10 +1041,10 @@ class PosRepository private constructor(
     fun observeInventoryCategories(): Flow<List<Category>> = callbackFlow {
         val listener = db.collection("categories")
             .whereEqualTo("categoryType", "INVENTORY")
-            .orderBy("sortOrder")
             .addSnapshotListener { snapshot, e ->
                 if (e != null) { close(e); return@addSnapshotListener }
-                trySend(snapshot?.toObjects(Category::class.java) ?: emptyList())
+                val categories = snapshot?.toObjects(Category::class.java)?.sortedBy { it.sortOrder } ?: emptyList()
+                trySend(categories)
             }
         awaitClose { listener.remove() }
     }
@@ -642,7 +1068,47 @@ class PosRepository private constructor(
     }
 
     suspend fun migrateExistingMenuCategories() {
-        // stub
+        val menuSnapshot = db.collection("menu_items").get().await()
+        val menuItems = menuSnapshot.toObjects(MenuItem::class.java)
+
+        val uniqueCategoryNames = menuItems.map { it.category }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        if (uniqueCategoryNames.isEmpty()) return
+
+        val existingCategoriesSnapshot = db.collection("categories")
+            .whereEqualTo("categoryType", "MENU")
+            .get()
+            .await()
+        val existingNames = existingCategoriesSnapshot.toObjects(Category::class.java)
+            .map { it.name.lowercase() }
+            .toSet()
+
+        val batch = db.batch()
+        var sortOrder = existingNames.size + 1
+        var addedCount = 0
+
+        for (catName in uniqueCategoryNames) {
+            if (!existingNames.contains(catName.lowercase())) {
+                val catId = "cat_migrated_" + catName.lowercase().replace(Regex("[^a-z0-9]"), "_")
+                val catRef = db.collection("categories").document(catId)
+                val category = Category(
+                    categoryId = catId,
+                    name = catName,
+                    description = "Migrated from existing menu items",
+                    categoryType = "MENU",
+                    isActive = true,
+                    sortOrder = sortOrder++
+                )
+                batch.set(catRef, category, SetOptions.merge())
+                addedCount++
+            }
+        }
+
+        if (addedCount > 0) {
+            batch.commit().await()
+        }
     }
 
     fun observeInventoryItems(): Flow<List<InventoryItem>> = callbackFlow {
@@ -687,12 +1153,13 @@ class PosRepository private constructor(
 
     fun observeActiveSuppliers(): Flow<List<Supplier>> = callbackFlow {
         val listener = db.collection("suppliers")
-            .whereEqualTo("isActive", true)
-            .orderBy("name", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, e ->
                 if (e != null) { close(e); return@addSnapshotListener }
                 if (snapshot != null) {
-                    trySend(snapshot.toObjects(Supplier::class.java))
+                    val suppliers = snapshot.toObjects(Supplier::class.java)
+                        .filter { it.isActive != false }
+                        .sortedBy { it.name }
+                    trySend(suppliers)
                 } else {
                     trySend(emptyList())
                 }
@@ -808,6 +1275,186 @@ class PosRepository private constructor(
                 supplier.phone.contains(cleanQuery) ||
                 supplier.gstin.lowercase().contains(cleanQuery)
             }
+    }
+
+    // --- Stock Movements ---
+
+    suspend fun addStockMovement(movement: com.pinankh.chaibethakbar.model.StockMovement): String {
+        val movementId = if (movement.movementId.isEmpty()) {
+            db.collection("stock_movements").document().id
+        } else {
+            movement.movementId
+        }
+
+        val ref = db.collection("stock_movements").document(movementId)
+        val m = movement.copy(
+            movementId = movementId,
+            operationTimestamp = Timestamp.now()
+        )
+
+        db.runTransaction { transaction ->
+            val existing = transaction.get(ref)
+            if (!existing.exists()) {
+                transaction.set(ref, m)
+            }
+            null
+        }.await()
+        return movementId
+    }
+
+    fun observeStockMovements(): Flow<List<com.pinankh.chaibethakbar.model.StockMovement>> = callbackFlow {
+        val listener = db.collection("stock_movements")
+            .orderBy("operationTimestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(100)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val moves = snapshot?.toObjects(com.pinankh.chaibethakbar.model.StockMovement::class.java) ?: emptyList()
+                trySend(moves)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    // --- Supplier Payments ---
+
+    suspend fun addSupplierPayment(payment: com.pinankh.chaibethakbar.model.SupplierPayment): String {
+        // Payment ID is generated BEFORE submission for idempotency and tracking
+        val paymentId = if (payment.paymentId.isEmpty()) {
+            db.collection("supplier_payments").document().id
+        } else {
+            payment.paymentId
+        }
+
+        val paymentRef = db.collection("supplier_payments").document(paymentId)
+        val m = payment.copy(paymentId = paymentId)
+
+        if (m.purchaseId.isNotEmpty()) {
+            val purchaseRef = db.collection("purchases").document(m.purchaseId)
+
+            // Using Firestore Transaction for atomicity instead of Batch.
+            // A transaction ensures a read-modify-write loop, preventing concurrent overpayments.
+            db.runTransaction { transaction ->
+                val purchaseSnap = transaction.get(purchaseRef)
+                val purchase = purchaseSnap.toObject(com.pinankh.chaibethakbar.model.Purchase::class.java)
+                
+                if (purchase != null) {
+                    if (purchase.status != "POSTED") {
+                        throw com.google.firebase.firestore.FirebaseFirestoreException(
+                            "Cannot pay against a cancelled or draft purchase.",
+                            com.google.firebase.firestore.FirebaseFirestoreException.Code.ABORTED
+                        )
+                    }
+
+                    if (m.amountPaise > purchase.outstandingAmountPaise) {
+                        throw com.google.firebase.firestore.FirebaseFirestoreException(
+                            "Payment amount exceeds the outstanding balance.",
+                            com.google.firebase.firestore.FirebaseFirestoreException.Code.ABORTED
+                        )
+                    }
+
+                    val newPaid = purchase.paidAmountPaise + m.amountPaise
+                    val newOutstanding = purchase.totalPaise - newPaid
+
+                    transaction.update(
+                        purchaseRef,
+                        "paidAmountPaise", newPaid,
+                        "outstandingAmountPaise", newOutstanding,
+                        "updatedAt", Timestamp.now()
+                    )
+                }
+
+                // Check if payment already exists to ensure idempotency within the transaction
+                val existingPayment = transaction.get(paymentRef)
+                if (!existingPayment.exists()) {
+                    transaction.set(paymentRef, m)
+                }
+                
+                null // Transaction completes successfully
+            }.await()
+        } else {
+            // Unallocated Advance Payment (no purchase ID attached)
+            // Can be processed as a standard batch since no concurrent purchase balance needs read-modify-write.
+            val batch = db.batch()
+            batch.set(paymentRef, m)
+            batch.commit().await()
+        }
+
+        return paymentId
+    }
+
+    fun observeSupplierPayments(supplierId: String): Flow<List<com.pinankh.chaibethakbar.model.SupplierPayment>> = callbackFlow {
+        val listener = db.collection("supplier_payments")
+            .whereEqualTo("supplierId", supplierId)
+            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val payments = snapshot?.toObjects(com.pinankh.chaibethakbar.model.SupplierPayment::class.java) ?: emptyList()
+                trySend(payments)
+            }
+        awaitClose { listener.remove() }
+    }
+    
+    fun observePurchasesForSupplier(supplierId: String): Flow<List<com.pinankh.chaibethakbar.model.Purchase>> = callbackFlow {
+        val listener = db.collection("purchases")
+            .whereEqualTo("supplierId", supplierId)
+            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val purchases = snapshot?.toObjects(com.pinankh.chaibethakbar.model.Purchase::class.java) ?: emptyList()
+                trySend(purchases)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun observeAllStockMovements(): Flow<List<com.pinankh.chaibethakbar.model.StockMovement>> = callbackFlow {
+        val listener = db.collection("stock_movements")
+            .orderBy("operationTimestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val moves = snapshot?.toObjects(com.pinankh.chaibethakbar.model.StockMovement::class.java) ?: emptyList()
+                trySend(moves)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun observeAllSupplierPayments(): Flow<List<com.pinankh.chaibethakbar.model.SupplierPayment>> = callbackFlow {
+        val listener = db.collection("supplier_payments")
+            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val payments = snapshot?.toObjects(com.pinankh.chaibethakbar.model.SupplierPayment::class.java) ?: emptyList()
+                trySend(payments)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun observeAllOrders(): Flow<List<com.pinankh.chaibethakbar.model.PosOrder>> = callbackFlow {
+        val listener = db.collection("orders")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val orders = snapshot?.documents?.mapNotNull { doc ->
+                    doc.toObject(com.pinankh.chaibethakbar.model.PosOrder::class.java)
+                }?.sortedByDescending { (it.closedAt ?: it.createdAt)?.seconds ?: Long.MAX_VALUE } ?: emptyList()
+                trySend(orders)
+            }
+        awaitClose { listener.remove() }
     }
 }
 

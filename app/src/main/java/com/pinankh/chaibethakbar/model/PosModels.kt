@@ -126,3 +126,120 @@ data class Supplier(
     @ServerTimestamp val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )
+
+data class PurchaseLine(
+    val lineId: String = java.util.UUID.randomUUID().toString(),
+    val inventoryItemId: String = "",
+    val inventoryItemName: String = "",
+    val categoryName: String = "",
+    val itemType: String = "",
+    val purchaseUnit: String = "",
+    val baseUnit: String = "",
+    val conversionFactor: Long = 1L,
+    val quantity: Int = 0,
+    val baseQuantity: Long = 0L,
+    val ratePaise: Long = 0L,
+    val discountPaise: Long = 0L,
+    val taxType: String = "NONE", // NONE, GST
+    val taxPercent: Int = 0,
+    val cgstPaise: Long = 0L,
+    val sgstPaise: Long = 0L,
+    val totalPaise: Long = 0L
+)
+
+data class SupplierSnapshot(
+    val supplierId: String = "",
+    val name: String = "",
+    val contactPerson: String = "",
+    val phone: String = "",
+    val gstin: String = "",
+    val address: String = ""
+)
+
+data class Purchase(
+    @DocumentId val purchaseId: String = "",
+    val supplierId: String = "",
+    val supplierSnapshot: SupplierSnapshot = SupplierSnapshot(),
+    val invoiceNumber: String = "",
+    val purchaseDate: String = "",
+    val status: String = "DRAFT", // DRAFT, POSTED, CANCELLED
+    val items: List<PurchaseLine> = emptyList(),
+    val subtotalPaise: Long = 0L,
+    val discountPaise: Long = 0L,
+    val taxPaise: Long = 0L,
+    val totalPaise: Long = 0L,
+    val paidAmountPaise: Long = 0L,
+    val outstandingAmountPaise: Long = 0L,
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null,
+    val postedAt: Timestamp? = null,
+    val cancelledAt: Timestamp? = null
+)
+
+data class RecipeContribution(
+    val menuItemId: String = "",
+    val menuItemName: String = "",
+    val recipeId: String = "",
+    val recipeVersion: Int = 1,
+    val orderedMenuQty: Int = 0,
+    val ingredientQtyPerUnit: Long = 0L,
+    val totalContributionBaseUnits: Long = 0L,
+    val baseUnit: String = ""
+)
+
+data class StockMovement(
+    @DocumentId val movementId: String = "",
+    val inventoryItemId: String = "",
+    val purchaseId: String = "",
+    val movementType: String = "PURCHASE_IN", // PURCHASE_IN, PURCHASE_REVERSAL_OUT, STOCK_ADJUSTMENT_IN, STOCK_ADJUSTMENT_OUT, DAMAGE_OUT, EXPIRY_OUT, PURCHASE_RETURN_OUT, SALE_OUT, SALE_REVERSAL_IN
+    val quantityBaseUnits: Long = 0L,
+    val itemSnapshotName: String = "",
+    val baseUnit: String = "",
+    val reason: String = "",
+    val notes: String = "",
+    val referenceNumber: String = "",
+    val ownerId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    val operationTimestamp: Timestamp? = null,
+    val orderId: String = "",
+    val orderLineId: String = "",
+    val recipeId: String = "",
+    val recipeVersion: Int = 0,
+    val contributions: List<RecipeContribution> = emptyList()
+)
+
+data class RecipeIngredient(
+    val inventoryItemId: String = "",
+    val inventoryItemNameSnapshot: String = "",
+    val quantityBaseUnits: Long = 0L,
+    val baseUnitSnapshot: String = ""
+)
+
+data class Recipe(
+    @DocumentId val recipeId: String = "",
+    val menuItemId: String = "",
+    val menuItemNameSnapshot: String = "",
+    val recipeName: String = "",
+    val description: String = "",
+    val ingredients: List<RecipeIngredient> = emptyList(),
+    val isActive: Boolean = true,
+    val version: Int = 1,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val ownerId: String = ""
+)
+
+data class SupplierPayment(
+    @DocumentId val paymentId: String = "",
+    val supplierId: String = "",
+    val supplierNameSnapshot: String = "",
+    val purchaseId: String = "",
+    val amountPaise: Long = 0L,
+    val paymentMode: String = "CASH", // CASH or ONLINE
+    val paymentDate: String = "",
+    val referenceNumber: String = "",
+    val notes: String = "",
+    val ownerId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)

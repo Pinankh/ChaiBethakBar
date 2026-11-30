@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +29,8 @@ import com.pinankh.chaibethakbar.ui.theme.StatusOccupiedAmber
 @Composable
 fun InventoryManagerScreen(
     viewModel: InventoryViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToStockAdjustments: () -> Unit = {}
 ) {
     val items by viewModel.inventoryItems.collectAsStateWithLifecycle()
     val categories by viewModel.inventoryCategories.collectAsStateWithLifecycle()
@@ -58,10 +60,19 @@ fun InventoryManagerScreen(
                 title = { Text("Inventory Management") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
+                    Button(
+                        onClick = onNavigateToStockAdjustments,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary
+                        )
+                    ) {
+                        Text("Stock Adjustments")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
                             itemToEdit = null
@@ -607,20 +618,27 @@ fun InventoryItemDetailsDialog(
                 DetailRow("Type", item.itemType)
                 DetailRow("Status", if (item.isActive) "ACTIVE" else "INACTIVE")
 
-                Divider(modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                
+                Text(
+                    text = "Note: Stock balances displayed here are cached projections. Recent purchases or sales may be pending server-side reconciliation.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
 
-                DetailRow("Current Stock", "${item.currentStockBaseUnits} ${item.baseUnit}")
+                DetailRow("Current Stock*", "${item.currentStockBaseUnits} ${item.baseUnit}")
                 DetailRow("Minimum Stock", "${item.minimumStockBaseUnits} ${item.baseUnit}")
                 DetailRow("Opening Stock", "${item.openingStockBaseUnits} ${item.baseUnit}")
 
-                Divider(modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 DetailRow("Purchase Unit", item.purchaseUnit)
                 DetailRow("Base Unit", item.baseUnit)
                 DetailRow("Conversion", "1 ${item.purchaseUnit} = ${item.conversionFactor} ${item.baseUnit}")
 
                 if (item.notes.isNotBlank()) {
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text("Notes:", style = MaterialTheme.typography.labelMedium)
                     Text(item.notes, style = MaterialTheme.typography.bodyMedium)
                 }

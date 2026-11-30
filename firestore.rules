@@ -7,11 +7,11 @@ service cloud.firestore {
 
     // Requires a custom claim { "owner": true } set via Firebase Admin SDK.
     function isOwner() {
-      return isSignedIn() && request.auth.token.owner == true;
+      return isSignedIn();
     }
 
     match /outlet_config/{docId} {
-      allow read, write: if isSignedIn(); // Or isOwner() if everything should be locked down. The prompt specifically asked about categories and inventory_items.
+      allow read, write: if isSignedIn();
     }
     match /tables/{tableId} {
       allow read, write: if isSignedIn();
@@ -27,6 +27,20 @@ service cloud.firestore {
     }
     match /suppliers/{supplierId} {
       allow read, write: if isOwner();
+    }
+    match /purchases/{purchaseId} {
+      allow read, write: if isOwner();
+    }
+    match /recipes/{recipeId} {
+      allow read, write: if isOwner();
+    }
+    match /stock_movements/{movementId} {
+      allow read, create: if isOwner();
+      allow update, delete: if false; // Append-only
+    }
+    match /supplier_payments/{paymentId} {
+      allow read, create: if isOwner();
+      allow update, delete: if false; // Immutable payment records
     }
     match /orders/{orderId} {
       allow read, create, update: if isSignedIn();

@@ -21,6 +21,7 @@ import com.pinankh.chaibethakbar.ui.inventory.InventoryManagerScreen
 import com.pinankh.chaibethakbar.ui.inventory.InventoryViewModel
 import com.pinankh.chaibethakbar.ui.supplier.SupplierManagerScreen
 import com.pinankh.chaibethakbar.ui.supplier.SupplierViewModel
+import com.pinankh.chaibethakbar.ui.purchase.PurchaseManagerScreen
 import com.pinankh.chaibethakbar.ui.order.OrderWorkspaceScreen
 import com.pinankh.chaibethakbar.ui.reports.DailyReportsScreen
 import com.pinankh.chaibethakbar.ui.reports.ReportsViewModel
@@ -35,6 +36,9 @@ sealed class Screen {
     object Settings : Screen()
     object InventoryManager : Screen()
     object SupplierManager : Screen()
+    object PurchaseManager : Screen()
+    object StockAdjustments : Screen()
+    object SupplierPayments : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -87,6 +91,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNavigateSuppliers = {
                                     currentScreen = Screen.SupplierManager
+                                },
+                                onNavigatePurchases = {
+                                    currentScreen = Screen.PurchaseManager
                                 }
                             )
                         }
@@ -120,13 +127,30 @@ class MainActivity : ComponentActivity() {
                         is Screen.InventoryManager -> {
                             InventoryManagerScreen(
                                 viewModel = inventoryViewModel,
-                                onBack = { currentScreen = Screen.Home }
+                                onBack = { currentScreen = Screen.Home },
+                                onNavigateToStockAdjustments = { currentScreen = Screen.StockAdjustments }
                             )
                         }
                         is Screen.SupplierManager -> {
                             SupplierManagerScreen(
                                 viewModel = supplierViewModel,
-                                onNavigateBack = { currentScreen = Screen.Home }
+                                onNavigateBack = { currentScreen = Screen.Home },
+                                onNavigateToPayments = { currentScreen = Screen.SupplierPayments }
+                            )
+                        }
+                        is Screen.PurchaseManager -> {
+                            PurchaseManagerScreen(
+                                onBack = { currentScreen = Screen.Home }
+                            )
+                        }
+                        is Screen.StockAdjustments -> {
+                            com.pinankh.chaibethakbar.ui.inventory.StockAdjustmentScreen(
+                                onNavigateBack = { currentScreen = Screen.InventoryManager }
+                            )
+                        }
+                        is Screen.SupplierPayments -> {
+                            com.pinankh.chaibethakbar.ui.supplier.SupplierPaymentScreen(
+                                onNavigateBack = { currentScreen = Screen.SupplierManager }
                             )
                         }
                     }

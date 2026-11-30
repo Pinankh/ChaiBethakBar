@@ -119,6 +119,13 @@ fun MenuAndTablesScreenContent(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(successMessage) {
+        if (successMessage != null) {
+            kotlinx.coroutines.delay(3000L)
+            onClearMessages()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(

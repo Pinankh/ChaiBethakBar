@@ -42,7 +42,8 @@ fun PosHomeScreen(
     onNavigateMenuTables: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateInventory: () -> Unit,
-    onNavigateSuppliers: () -> Unit
+    onNavigateSuppliers: () -> Unit,
+    onNavigatePurchases: () -> Unit
 ) {
     val outletConfig by viewModel.outletConfig.collectAsStateWithLifecycle()
     val tables by viewModel.tables.collectAsStateWithLifecycle()
@@ -68,6 +69,7 @@ fun PosHomeScreen(
         onNavigateSettings = onNavigateSettings,
         onNavigateInventory = onNavigateInventory,
         onNavigateSuppliers = onNavigateSuppliers,
+        onNavigatePurchases = onNavigatePurchases,
         onClearError = { viewModel.clearError() },
         onSeedDemoOutlet = { viewModel.seedDemoOutlet() },
         onMarkParcelHandedOver = { viewModel.markParcelHandedOver(it) },
@@ -111,6 +113,7 @@ fun PosHomeScreen(
     onNavigateSettings: () -> Unit,
     onNavigateInventory: () -> Unit,
     onNavigateSuppliers: () -> Unit,
+    onNavigatePurchases: () -> Unit,
     onClearError: () -> Unit,
     onSeedDemoOutlet: () -> Unit,
     onMarkParcelHandedOver: (String) -> Unit,
@@ -197,6 +200,9 @@ fun PosHomeScreen(
                     }
                     IconButton(onClick = onNavigateSuppliers) {
                         Icon(Icons.Default.LocalShipping, contentDescription = "Suppliers")
+                    }
+                    IconButton(onClick = onNavigatePurchases) {
+                        Icon(Icons.Default.ShoppingCart, contentDescription = "Purchases")
                     }
                     IconButton(onClick = onNavigateMenuTables) {
                         Icon(Icons.Default.RestaurantMenu, contentDescription = "Menu & Tables")
@@ -682,6 +688,7 @@ fun PosHomeScreenPreview() {
             onNavigateSettings = {},
             onNavigateInventory = {},
             onNavigateSuppliers = {},
+            onNavigatePurchases = {},
             onClearError = {},
             onSeedDemoOutlet = {},
             onMarkParcelHandedOver = {},
