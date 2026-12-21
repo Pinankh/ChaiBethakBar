@@ -410,44 +410,44 @@ fun DailyReportsScreenContent(
                 }
                 5 -> {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))) {
+                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.Dashboard, contentDescription = null, tint = Color(0xFF38BDF8))
-                                    Text("Business Summary Dashboard", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                                    Icon(Icons.Default.Dashboard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text("Business Summary Dashboard", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 }
 
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    DashboardKpiBox("Gross Sales", businessDashboardSummary.grossSalesPaise.toRupees(), "${businessDashboardSummary.completedOrdersCount} Orders", Color(0xFF064E3B), Color(0xFF34D399), Modifier.weight(1f))
-                                    DashboardKpiBox("Purchase Totals", businessDashboardSummary.purchaseTotalsPaise.toRupees(), "Posted Invoices", Color(0xFF1E3A8A), Color(0xFF60A5FA), Modifier.weight(1f))
+                                    DashboardKpiBox("Gross Sales", businessDashboardSummary.grossSalesPaise.toRupees(), "${businessDashboardSummary.completedOrdersCount} Orders", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, Modifier.weight(1f))
+                                    DashboardKpiBox("Purchase Totals", businessDashboardSummary.purchaseTotalsPaise.toRupees(), "Posted Invoices", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, Modifier.weight(1f))
                                 }
 
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    DashboardKpiBox("Supplier Payable", businessDashboardSummary.supplierOutstandingPaise.toRupees(), "Outstanding Balance", Color(0xFF7F1D1D), Color(0xFFFCA5A5), Modifier.weight(1f))
-                                    DashboardKpiBox("Inventory Valuation", businessDashboardSummary.inventoryValuationPaise.toRupees(), "${businessDashboardSummary.lowStockCount} Low Stock", Color(0xFF3B0764), Color(0xFFD8B4FE), Modifier.weight(1f))
+                                    DashboardKpiBox("Supplier Payable", businessDashboardSummary.supplierOutstandingPaise.toRupees(), "Outstanding Balance", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, Modifier.weight(1f))
+                                    DashboardKpiBox("Inventory Valuation", businessDashboardSummary.inventoryValuationPaise.toRupees(), "${businessDashboardSummary.lowStockCount} Low Stock", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, Modifier.weight(1f))
                                 }
 
-                                HorizontalDivider(color = Color(0xFF334155))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Estimated Cost of Goods Sold (COGS):", color = Color(0xFF94A3B8))
-                                        Text(businessDashboardSummary.estimatedCogsPaise.toRupees(), fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text("Estimated Cost of Goods Sold (COGS):", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(businessDashboardSummary.estimatedCogsPaise.toRupees(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text("Estimated Wastage / Damage:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(businessDashboardSummary.wastageTotalPaise.toRupees(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Estimated Wastage / Damage:", color = Color(0xFF94A3B8))
-                                        Text(businessDashboardSummary.wastageTotalPaise.toRupees(), fontWeight = FontWeight.Bold, color = Color.White)
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Estimated Gross Profit (Rev - Tax - COGS):", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
-                                        Text(businessDashboardSummary.estimatedGrossProfitPaise.toRupees(), fontWeight = FontWeight.Bold, color = Color(0xFF34D399))
+                                        Text("Estimated Gross Profit (Rev - Tax - COGS):", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Text(businessDashboardSummary.estimatedGrossProfitPaise.toRupees(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
 
                                 Text(
                                     "Note: Gross profit is estimated based on weighted average purchase costs and ingredient consumption snapshots. Expenses such as rent, wages, and electricity are excluded.",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF64748B)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -531,40 +531,40 @@ fun KpiCard(title: String, value: String, subtitle: String, colorContainer: Colo
 
 @Composable
 fun PaymentTallyCard(summary: DailyReportSummary) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = Color(0xFF38BDF8))
-                    Text("Cash vs Online Payment Tally", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Cash vs Online Payment Tally", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 }
-                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF334155)) {
-                    Text("PAID Orders Only", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Text("PAID Orders Only", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = Color(0xFF064E3B)) {
+                Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.Payments, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
-                            Text("CASH COLLECTION", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFFA7F3D0))
+                            Icon(Icons.Default.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                            Text("CASH COLLECTION", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
-                        Text(summary.cashCollectedPaise.toRupees(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("${summary.cashBillsCount} Cash Bills", style = MaterialTheme.typography.bodySmall, color = Color(0xFF6EE7B7))
+                        Text(summary.cashCollectedPaise.toRupees(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("${summary.cashBillsCount} Cash Bills", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                     }
                 }
-                Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = Color(0xFF1E3A8A)) {
+                Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
-                            Text("ONLINE COLLECTION", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFFBFDBFE))
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
+                            Text("ONLINE COLLECTION", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
-                        Text(summary.onlineCollectedPaise.toRupees(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("${summary.onlineBillsCount} Online Bills", style = MaterialTheme.typography.bodySmall, color = Color(0xFF93C5FD))
+                        Text(summary.onlineCollectedPaise.toRupees(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text("${summary.onlineBillsCount} Online Bills", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
                     }
                 }
             }
-            Text("Tally Verification: Cash (${summary.cashCollectedPaise.toRupees()}) + Online (${summary.onlineCollectedPaise.toRupees()}) = Total Collected (${summary.totalSalesPaise.toRupees()})", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+            Text("Tally Verification: Cash (${summary.cashCollectedPaise.toRupees()}) + Online (${summary.onlineCollectedPaise.toRupees()}) = Total Collected (${summary.totalSalesPaise.toRupees()})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

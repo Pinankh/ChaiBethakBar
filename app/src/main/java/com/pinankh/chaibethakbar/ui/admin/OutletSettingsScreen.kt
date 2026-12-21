@@ -24,6 +24,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pinankh.chaibethakbar.model.OutletConfig
 import com.pinankh.chaibethakbar.ui.theme.ChaiBethakBarTheme
+import com.pinankh.chaibethakbar.ui.theme.ThemeMode
+import com.pinankh.chaibethakbar.ui.theme.ThemeViewModel
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.foundation.BorderStroke
 
 fun isValidGstin(gstin: String): Boolean {
     if (gstin.isBlank()) return true
@@ -255,6 +261,71 @@ fun OutletSettingsScreenContent(
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+
+                // Appearance & Theme Card
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Text(
+                            text = "Appearance & Theme",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        val themeViewModel: ThemeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                        val currentThemeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            ThemeMode.entries.forEach { mode ->
+                                val selected = currentThemeMode == mode
+                                OutlinedButton(
+                                    onClick = { themeViewModel.setThemeMode(mode) },
+                                    modifier = Modifier.weight(1f).height(50.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = when (mode) {
+                                            ThemeMode.LIGHT -> Icons.Default.LightMode
+                                            ThemeMode.DARK -> Icons.Default.DarkMode
+                                            ThemeMode.SYSTEM_DEFAULT -> Icons.Default.BrightnessAuto
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = when (mode) {
+                                            ThemeMode.LIGHT -> "Light"
+                                            ThemeMode.DARK -> "Dark"
+                                            ThemeMode.SYSTEM_DEFAULT -> "System"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
                         }
                     }
                 }

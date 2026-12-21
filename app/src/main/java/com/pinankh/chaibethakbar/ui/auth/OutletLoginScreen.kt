@@ -10,20 +10,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.google.firebase.auth.FirebaseAuth
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pinankh.chaibethakbar.ui.theme.ChaiBethakBarTheme
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 
 @Composable
 fun OutletLoginScreen(
-    onLoginSuccess: () -> Unit
+    onLoginSuccess: () -> Unit,
+    viewModel: AuthViewModel = viewModel()
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    val coroutineScope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsState()
 
     Box(
         modifier = Modifier
@@ -61,58 +56,59 @@ fun OutletLoginScreen(
                 Spacer(modifier = Modifier.height(32.dp))
 
                 OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it; errorMessage = null },
+                    value = uiState.email,
+                    onValueChange = { viewModel.updateEmail(it) },
                     label = { Text("Outlet Owner Email") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !uiState.isLoading
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it; errorMessage = null },
+                    value = uiState.password,
+                    onValueChange = { viewModel.updatePassword(it) },
                     label = { Text("Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !uiState.isLoading
                 )
 
-                if (errorMessage != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    TextButton(
+                        onClick = { viewModel.showForgotPasswordDialog(true) },
+                        enabled = !uiState.isLoading
+                    ) {
+                        Text(
+                            text = "Forgot Password?",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                if (uiState.errorMessage != null) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = errorMessage!!,
+                        text = uiState.errorMessage!!,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Button(
-                    onClick = {
-                        if (email.isBlank() || password.isBlank()) {
-                            errorMessage = "Please enter both email and password"
-                            return@Button
-                        }
-                        isLoading = true
-                        errorMessage = null
-                        coroutineScope.launch {
-                            try {
-                                FirebaseAuth.getInstance()
-                                    .signInWithEmailAndPassword(email.trim(), password)
-                                    .await()
-                                isLoading = false
-                                onLoginSuccess()
-                            } catch (e: Exception) {
-                                isLoading = false
-                                errorMessage = e.localizedMessage ?: "Authentication failed"
-                            }
-                        }
-                    },
+                    onClick = { viewModel.signIn(onLoginSuccess) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -121,9 +117,9 @@ fun OutletLoginScreen(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    enabled = !isLoading
+                    enabled = !uiState.isLoading
                 ) {
-                    if (isLoading) {
+                    if (uiState.isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(24.dp),
                             color = MaterialTheme.colorScheme.onPrimary,
@@ -139,6 +135,98 @@ fun OutletLoginScreen(
             }
         }
     }
+
+    if (uiState.showForgotPasswordDialog) {
+        ForgotPasswordDialog(
+            uiState = uiState,
+            onEmailChanged = { viewModel.updateResetEmail(it) },
+            onSubmit = { viewModel.sendPasswordReset() },
+            onDismiss = { viewModel.showForgotPasswordDialog(false) }
+        )
+    }
+}
+
+@Composable
+fun ForgotPasswordDialog(
+    uiState: AuthUiState,
+    onEmailChanged: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!uiState.isResetLoading) onDismiss() },
+        title = {
+            Text(
+                text = "Reset Outlet Password",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Enter your registered outlet owner email address. We will send you a secure link to reset your password.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = uiState.resetEmail,
+                    onValueChange = onEmailChanged,
+                    label = { Text("Outlet Owner Email") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !uiState.isResetLoading
+                )
+
+                if (uiState.resetMessage != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (uiState.isResetSuccess) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
+                    ) {
+                        Text(
+                            text = uiState.resetMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (uiState.isResetSuccess) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSubmit,
+                enabled = !uiState.isResetLoading && uiState.resetEmail.isNotBlank(),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                if (uiState.isResetLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Send Reset Link")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !uiState.isResetLoading
+            ) {
+                Text(if (uiState.isResetSuccess) "Close" else "Cancel")
+            }
+        },
+        shape = RoundedCornerShape(16.dp)
+    )
 }
 
 @Preview(showBackground = true)

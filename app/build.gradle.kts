@@ -54,6 +54,7 @@ dependencies {
 
     // Coroutines Play Services
     implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.androidx.datastore.preferences)
 
     // Core & Support
     implementation(libs.androidx.core.ktx)

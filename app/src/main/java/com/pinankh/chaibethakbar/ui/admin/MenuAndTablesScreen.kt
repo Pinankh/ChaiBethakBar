@@ -1,6 +1,7 @@
 package com.pinankh.chaibethakbar.ui.admin
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
@@ -382,6 +387,8 @@ fun MenuManagerTab(
     if (showItemDialog) {
         MenuItemDialog(
             item = itemToEdit,
+            menuCategories = menuCategories,
+            menuItems = menuItems,
             onDismiss = { showItemDialog = false },
             onSave = { updatedItem ->
                 showItemDialog = false
@@ -507,6 +514,8 @@ fun MenuItemAdminCard(
 @Composable
 fun MenuItemDialog(
     item: MenuItem?,
+    menuCategories: List<Category>,
+    menuItems: List<MenuItem>,
     onDismiss: () -> Unit,
     onSave: (MenuItem) -> Unit
 ) {
@@ -523,15 +532,30 @@ fun MenuItemDialog(
 
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    val categoryOptions = listOf("Chai", "Coffee", "Snacks", "Mocktails", "Combos")
+    val defaultCategories = listOf("Chai", "Coffee", "Snacks", "Mocktails", "Combos")
+    val categoryOptions = (menuCategories.map { it.name } + defaultCategories + menuItems.map { it.category }).distinct().filter { it.isNotBlank() }
+
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {},
         title = { Text(if (isEdit) "Edit Menu Item" else "Add Menu Item") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                focusManager.clearFocus(true)
+                                keyboardController?.hide()
+                            }
+                        )
+                    }
+                    .verticalScroll(rememberScrollState())
             ) {
                 if (validationError != null) {
                     Text(
@@ -837,11 +861,28 @@ fun CategoryDialog(
     
     val isEdit = category != null
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {},
         title = { Text(if (isEdit) "Edit Category" else "Add Category") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                focusManager.clearFocus(true)
+                                keyboardController?.hide()
+                            }
+                        )
+                    }
+                    .verticalScroll(rememberScrollState())
+            ) {
                 if (validationError != null) {
                     Text(validationError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
@@ -1126,13 +1167,27 @@ fun TableDialog(
 
     val zoneOptions = listOf("Indoor", "Patio", "Counter")
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {},
         title = { Text(if (isEdit) "Edit Table" else "Add New Table") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                focusManager.clearFocus(true)
+                                keyboardController?.hide()
+                            }
+                        )
+                    }
+                    .verticalScroll(rememberScrollState())
             ) {
                 if (validationError != null) {
                     Text(
@@ -1240,6 +1295,37 @@ fun MenuAndTablesScreenPreview() {
             onDeleteCategory = {},
             onToggleCategoryActive = { _, _ -> },
             onMigrateCategories = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun MenuItemDialogPreview() {
+    ChaiBethakBarTheme {
+        MenuItemDialog(
+            item = MenuItem(
+                id = "1",
+                name = "Kulhad Masala Chai",
+                category = "Chai",
+                pricePaise = 4000L,
+                taxType = "GST",
+                taxPercent = 5,
+                isVeg = true,
+                inStock = true,
+                sortOrder = 1
+            ),
+            menuCategories = listOf(
+                Category(categoryId = "c1", name = "Chai", categoryType = "MENU", isActive = true),
+                Category(categoryId = "c2", name = "Coffee", categoryType = "MENU", isActive = true),
+                Category(categoryId = "c3", name = "Snacks", categoryType = "MENU", isActive = true),
+                Category(categoryId = "c4", name = "Mocktails", categoryType = "MENU", isActive = true),
+                Category(categoryId = "c5", name = "Combos", categoryType = "MENU", isActive = true),
+                Category(categoryId = "c6", name = "Special Juices", categoryType = "MENU", isActive = true)
+            ),
+            menuItems = emptyList(),
+            onDismiss = {},
+            onSave = {}
         )
     }
 }

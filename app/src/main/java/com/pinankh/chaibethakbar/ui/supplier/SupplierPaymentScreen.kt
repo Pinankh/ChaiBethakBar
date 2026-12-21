@@ -1,22 +1,29 @@
 package com.pinankh.chaibethakbar.ui.supplier
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pinankh.chaibethakbar.model.Purchase
 import com.pinankh.chaibethakbar.model.Supplier
 import com.pinankh.chaibethakbar.model.SupplierPayment
+import com.pinankh.chaibethakbar.ui.theme.ChaiBethakBarTheme
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -31,22 +38,57 @@ fun SupplierPaymentScreen(
     val purchases by viewModel.supplierPurchases.collectAsState()
     val payments by viewModel.supplierPayments.collectAsState()
 
-    var selectedTab by remember { mutableStateOf(0) }
-    val tabs = listOf("New Payment", "Ledger & History")
-
     val successMessage by viewModel.successMessage.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+
+    SupplierPaymentScreenContent(
+        onNavigateBack = onNavigateBack,
+        suppliers = suppliers,
+        selectedSupplier = selectedSupplier,
+        purchases = purchases,
+        payments = payments,
+        successMessage = successMessage,
+        errorMessage = errorMessage,
+        isLoading = isLoading,
+        onSelectSupplier = { viewModel.selectSupplier(it) },
+        onClearMessages = { viewModel.clearMessages() },
+        onSubmitPayment = { supplier, purchase, amount, paymentMode, referenceNumber, notes ->
+            viewModel.submitPayment(supplier, purchase, amount, paymentMode, referenceNumber, notes)
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SupplierPaymentScreenContent(
+    onNavigateBack: () -> Unit,
+    suppliers: List<Supplier>,
+    selectedSupplier: Supplier?,
+    purchases: List<Purchase>,
+    payments: List<SupplierPayment>,
+    successMessage: String?,
+    errorMessage: String?,
+    isLoading: Boolean,
+    onSelectSupplier: (Supplier?) -> Unit,
+    onClearMessages: () -> Unit,
+    onSubmitPayment: (Supplier, Purchase?, String, String, String, String) -> Unit
+) {
+    var selectedTab by remember { mutableStateOf(0) }
+    val tabs = listOf("New Payment", "Ledger & History")
     val snackbarHostState = remember { SnackbarHostState() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(successMessage, errorMessage) {
         successMessage?.let {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearMessages()
+            onClearMessages()
             selectedTab = 1
         }
         errorMessage?.let {
             snackbarHostState.showSnackbar(it)
-            viewModel.clearMessages()
+            onClearMessages()
         }
     }
 
@@ -63,7 +105,19 @@ fun SupplierPaymentScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            focusManager.clearFocus(true)
+                            keyboardController?.hide()
+                        }
+                    )
+                }
+        ) {
             // Supplier Selection
             var expandedSupplierDropdown by remember { mutableStateOf(false) }
             Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
@@ -87,7 +141,7 @@ fun SupplierPaymentScreen(
                             DropdownMenuItem(
                                 text = { Text(supplier.name) },
                                 onClick = {
-                                    viewModel.selectSupplier(supplier)
+                                    onSelectSupplier(supplier)
                                     expandedSupplierDropdown = false
                                 }
                             )
@@ -108,7 +162,7 @@ fun SupplierPaymentScreen(
                 }
 
                 if (selectedTab == 0) {
-                    NewPaymentTab(viewModel, selectedSupplier!!, purchases)
+                    NewPaymentTab(isLoading, selectedSupplier, purchases, onSubmitPayment)
                 } else {
                     SupplierLedgerTab(purchases, payments)
                 }
@@ -123,9 +177,12 @@ fun SupplierPaymentScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewPaymentTab(viewModel: SupplierPaymentViewModel, supplier: Supplier, purchases: List<Purchase>) {
-    val isLoading by viewModel.isLoading.collectAsState()
-
+fun NewPaymentTab(
+    isLoading: Boolean,
+    supplier: Supplier,
+    purchases: List<Purchase>,
+    onSubmitPayment: (Supplier, Purchase?, String, String, String, String) -> Unit
+) {
     var selectedPurchase by remember { mutableStateOf<Purchase?>(null) }
     var amount by remember { mutableStateOf("") }
     var paymentMode by remember { mutableStateOf("CASH") }
@@ -135,9 +192,26 @@ fun NewPaymentTab(viewModel: SupplierPaymentViewModel, supplier: Supplier, purch
     var expandedPurchaseDropdown by remember { mutableStateOf(false) }
     var expandedModeDropdown by remember { mutableStateOf(false) }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     val pendingPurchases = purchases.filter { it.status == "POSTED" && it.outstandingAmountPaise > 0 }
 
-    Column(modifier = Modifier.padding(16.dp).fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        focusManager.clearFocus(true)
+                        keyboardController?.hide()
+                    }
+                )
+            }
+            .padding(16.dp)
+    ) {
         Text("Record Payment", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(16.dp))
 
@@ -240,7 +314,7 @@ fun NewPaymentTab(viewModel: SupplierPaymentViewModel, supplier: Supplier, purch
 
         Button(
             onClick = {
-                viewModel.submitPayment(
+                onSubmitPayment(
                     supplier, selectedPurchase, amount, paymentMode, referenceNumber, notes
                 )
             },
@@ -320,5 +394,61 @@ fun SupplierLedgerTab(purchases: List<Purchase>, payments: List<SupplierPayment>
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun SupplierPaymentScreenPreview() {
+    ChaiBethakBarTheme {
+        SupplierPaymentScreenContent(
+            onNavigateBack = {},
+            suppliers = listOf(
+                Supplier(
+                    supplierId = "1",
+                    name = "Supreme Chai Suppliers",
+                    contactPerson = "Rahul Sharma",
+                    phone = "9876543210",
+                    city = "Ahmedabad",
+                    gstin = "24AAAAA0000A1Z5",
+                    isActive = true
+                )
+            ),
+            selectedSupplier = Supplier(
+                supplierId = "1",
+                name = "Supreme Chai Suppliers",
+                contactPerson = "Rahul Sharma",
+                phone = "9876543210",
+                city = "Ahmedabad",
+                gstin = "24AAAAA0000A1Z5",
+                isActive = true
+            ),
+            purchases = listOf(
+                Purchase(
+                    purchaseId = "p1",
+                    invoiceNumber = "INV-001",
+                    purchaseDate = "2025-02-26",
+                    status = "POSTED",
+                    totalPaise = 150000L,
+                    outstandingAmountPaise = 50000L
+                )
+            ),
+            payments = listOf(
+                SupplierPayment(
+                    paymentId = "pay1",
+                    supplierId = "1",
+                    supplierNameSnapshot = "Supreme Chai Suppliers",
+                    amountPaise = 100000L,
+                    paymentMode = "CASH",
+                    paymentDate = "2025-02-25"
+                )
+            ),
+            successMessage = null,
+            errorMessage = null,
+            isLoading = false,
+            onSelectSupplier = {},
+            onClearMessages = {},
+            onSubmitPayment = { _, _, _, _, _, _ -> }
+        )
     }
 }

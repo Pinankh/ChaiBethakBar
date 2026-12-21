@@ -26,6 +26,8 @@ import com.pinankh.chaibethakbar.ui.order.OrderWorkspaceScreen
 import com.pinankh.chaibethakbar.ui.reports.DailyReportsScreen
 import com.pinankh.chaibethakbar.ui.reports.ReportsViewModel
 import com.pinankh.chaibethakbar.ui.theme.ChaiBethakBarTheme
+import com.pinankh.chaibethakbar.ui.theme.ThemeViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 sealed class Screen {
     object Login : Screen()
@@ -47,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private val reportsViewModel: ReportsViewModel by viewModels()
     private val inventoryViewModel: InventoryViewModel by viewModels()
     private val supplierViewModel: SupplierViewModel by viewModels()
+    private val themeViewModel: ThemeViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +59,8 @@ class MainActivity : ComponentActivity() {
         val initialScreen = if (currentUser != null) Screen.Home else Screen.Login
 
         setContent {
-            ChaiBethakBarTheme {
+            val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
+            ChaiBethakBarTheme(themeMode = themeMode) {
                 var currentScreen by remember { mutableStateOf<Screen>(initialScreen) }
 
                 Surface(

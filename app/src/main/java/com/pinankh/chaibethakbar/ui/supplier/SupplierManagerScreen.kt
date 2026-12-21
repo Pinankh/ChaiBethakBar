@@ -14,9 +14,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pinankh.chaibethakbar.model.Supplier
+import com.pinankh.chaibethakbar.ui.theme.ChaiBethakBarTheme
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -33,6 +41,40 @@ fun SupplierManagerScreen(
     val errorMessage by viewModel.errorMessage.collectAsState()
     val successMessage by viewModel.successMessage.collectAsState()
 
+    SupplierManagerScreenContent(
+        onNavigateBack = onNavigateBack,
+        onNavigateToPayments = onNavigateToPayments,
+        suppliers = suppliers,
+        searchQuery = searchQuery,
+        showActiveOnly = showActiveOnly,
+        isLoading = isLoading,
+        errorMessage = errorMessage,
+        successMessage = successMessage,
+        onSearchQueryChange = { viewModel.setSearchQuery(it) },
+        onShowActiveOnlyChange = { viewModel.setShowActiveOnly(it) },
+        onClearMessages = { viewModel.clearMessages() },
+        onToggleSupplierActive = { id, active -> viewModel.toggleSupplierActive(id, active) },
+        onSaveSupplier = { supplier, isEdit -> viewModel.saveSupplier(supplier, isEdit) }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SupplierManagerScreenContent(
+    onNavigateBack: () -> Unit,
+    onNavigateToPayments: () -> Unit,
+    suppliers: List<Supplier>,
+    searchQuery: String,
+    showActiveOnly: Boolean,
+    isLoading: Boolean,
+    errorMessage: String?,
+    successMessage: String?,
+    onSearchQueryChange: (String) -> Unit,
+    onShowActiveOnlyChange: (Boolean) -> Unit,
+    onClearMessages: () -> Unit,
+    onToggleSupplierActive: (String, Boolean) -> Unit,
+    onSaveSupplier: (Supplier, Boolean) -> Unit
+) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -43,11 +85,11 @@ fun SupplierManagerScreen(
     LaunchedEffect(errorMessage, successMessage) {
         errorMessage?.let {
             snackbarHostState.showSnackbar(it, duration = SnackbarDuration.Short)
-            viewModel.clearMessages()
+            onClearMessages()
         }
         successMessage?.let {
             snackbarHostState.showSnackbar(it, duration = SnackbarDuration.Short)
-            viewModel.clearMessages()
+            onClearMessages()
         }
     }
 
@@ -103,7 +145,7 @@ fun SupplierManagerScreen(
             ) {
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { viewModel.setSearchQuery(it) },
+                    onValueChange = onSearchQueryChange,
                     label = { Text("Search Suppliers") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     modifier = Modifier.weight(1f),
@@ -113,7 +155,7 @@ fun SupplierManagerScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = showActiveOnly,
-                        onCheckedChange = { viewModel.setShowActiveOnly(it) }
+                        onCheckedChange = onShowActiveOnlyChange
                     )
                     Text("Active Only")
                 }
@@ -140,7 +182,7 @@ fun SupplierManagerScreen(
                         SupplierCard(
                             supplier = supplier,
                             onEdit = { editingSupplier = supplier },
-                            onToggleActive = { viewModel.toggleSupplierActive(supplier.supplierId, supplier.isActive) },
+                            onToggleActive = { onToggleSupplierActive(supplier.supplierId, supplier.isActive) },
                             onViewDetails = { viewingSupplier = supplier }
                         )
                     }
@@ -157,7 +199,7 @@ fun SupplierManagerScreen(
                 editingSupplier = null
             },
             onSave = { savedSupplier ->
-                viewModel.saveSupplier(savedSupplier, editingSupplier != null)
+                onSaveSupplier(savedSupplier, editingSupplier != null)
                 showAddDialog = false
                 editingSupplier = null
             },
@@ -343,184 +385,317 @@ fun SupplierFormDialog(
     var emailError by remember { mutableStateOf<String?>(null) }
     var gstinError by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    Dialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text(if (isEdit) "Edit Supplier" else "Add Supplier") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Business Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        nameError = if (it.trim().isEmpty()) "Name is required" else null
-                    },
-                    label = { Text("Supplier/Business Name *") },
-                    isError = nameError != null,
-                    supportingText = { nameError?.let { Text(it) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = contactPerson,
-                    onValueChange = { contactPerson = it },
-                    label = { Text("Contact Person") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = gstin,
-                    onValueChange = {
-                        gstin = it.uppercase()
-                        gstinError = if (it.isNotBlank() && !it.matches(Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$"))) {
-                            "Invalid GSTIN format"
-                        } else null
-                    },
-                    label = { Text("GSTIN") },
-                    isError = gstinError != null,
-                    supportingText = { gstinError?.let { Text(it) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Text("Contact Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        label = { Text("Phone") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            focusManager.clearFocus(true)
+                            keyboardController?.hide()
+                        }
                     )
-                    OutlinedTextField(
-                        value = alternatePhone,
-                        onValueChange = { alternatePhone = it },
-                        label = { Text("Alternate Phone") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                }
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = {
-                        email = it
-                        emailError = if (it.isNotBlank() && !android.util.Patterns.EMAIL_ADDRESS.matcher(it).matches()) {
-                            "Invalid email format"
-                        } else null
-                    },
-                    label = { Text("Email") },
-                    isError = emailError != null,
-                    supportingText = { emailError?.let { Text(it) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Text("Address Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it },
-                    label = { Text("Full Address") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = city,
-                        onValueChange = { city = it },
-                        label = { Text("City") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = state,
-                        onValueChange = { state = it },
-                        label = { Text("State") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                }
-                OutlinedTextField(
-                    value = pincode,
-                    onValueChange = { pincode = it },
-                    label = { Text("Pincode") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Text("Additional Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2
-                )
-
-                if (isEdit) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 8.dp)
-                    ) {
-                        Checkbox(checked = isActive, onCheckedChange = { isActive = it })
-                        Text("Active Supplier")
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    nameError = if (name.trim().isEmpty()) "Name is required" else null
-                    if (nameError == null && emailError == null && gstinError == null) {
-                        val newSupplier = supplier?.copy(
-                            name = name,
-                            contactPerson = contactPerson,
-                            phone = phone,
-                            alternatePhone = alternatePhone,
-                            email = email,
-                            address = address,
-                            city = city,
-                            state = state,
-                            pincode = pincode,
-                            gstin = gstin,
-                            notes = notes,
-                            isActive = isActive
-                        ) ?: Supplier(
-                            name = name,
-                            contactPerson = contactPerson,
-                            phone = phone,
-                            alternatePhone = alternatePhone,
-                            email = email,
-                            address = address,
-                            city = city,
-                            state = state,
-                            pincode = pincode,
-                            gstin = gstin,
-                            notes = notes,
-                            isActive = isActive
-                        )
-                        onSave(newSupplier)
-                    }
                 },
-                enabled = !isLoading && name.isNotBlank() && emailError == null && gstinError == null
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth(0.92f)
+                    .wrapContentHeight()
+                    .imePadding()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                focusManager.clearFocus(true)
+                                keyboardController?.hide()
+                            }
+                        )
+                    },
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                ) {
+                    Text(
+                        text = if (isEdit) "Edit Supplier" else "Add Supplier",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(16.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(weight = 1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Business Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = {
+                                name = it
+                                nameError = if (it.trim().isEmpty()) "Name is required" else null
+                            },
+                            label = { Text("Supplier/Business Name *") },
+                            isError = nameError != null,
+                            supportingText = { nameError?.let { Text(it) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = contactPerson,
+                            onValueChange = { contactPerson = it },
+                            label = { Text("Contact Person") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = gstin,
+                            onValueChange = {
+                                gstin = it.uppercase()
+                                gstinError = if (it.isNotBlank() && !it.matches(Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$"))) {
+                                    "Invalid GSTIN format"
+                                } else null
+                            },
+                            label = { Text("GSTIN") },
+                            isError = gstinError != null,
+                            supportingText = { gstinError?.let { Text(it) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+                        Text("Contact Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = phone,
+                                onValueChange = { phone = it },
+                                label = { Text("Phone") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = alternatePhone,
+                                onValueChange = { alternatePhone = it },
+                                label = { Text("Alternate Phone") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                        }
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = {
+                                email = it
+                                emailError = if (it.isNotBlank() && !android.util.Patterns.EMAIL_ADDRESS.matcher(it).matches()) {
+                                    "Invalid email format"
+                                } else null
+                            },
+                            label = { Text("Email") },
+                            isError = emailError != null,
+                            supportingText = { emailError?.let { Text(it) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+                        Text("Address Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        OutlinedTextField(
+                            value = address,
+                            onValueChange = { address = it },
+                            label = { Text("Full Address") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = city,
+                                onValueChange = { city = it },
+                                label = { Text("City") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = state,
+                                onValueChange = { state = it },
+                                label = { Text("State") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                        }
+                        OutlinedTextField(
+                            value = pincode,
+                            onValueChange = { pincode = it },
+                            label = { Text("Pincode") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+                        Text("Additional Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            label = { Text("Notes") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2
+                        )
+
+                        if (isEdit) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) {
+                                Checkbox(checked = isActive, onCheckedChange = { isActive = it })
+                                Text("Active Supplier")
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = {
+                                focusManager.clearFocus(true)
+                                keyboardController?.hide()
+                                onDismiss()
+                            },
+                            enabled = !isLoading
+                        ) {
+                            Text("Cancel")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                focusManager.clearFocus(true)
+                                keyboardController?.hide()
+                                nameError = if (name.trim().isEmpty()) "Name is required" else null
+                                if (nameError == null && emailError == null && gstinError == null) {
+                                    val newSupplier = supplier?.copy(
+                                        name = name,
+                                        contactPerson = contactPerson,
+                                        phone = phone,
+                                        alternatePhone = alternatePhone,
+                                        email = email,
+                                        address = address,
+                                        city = city,
+                                        state = state,
+                                        pincode = pincode,
+                                        gstin = gstin,
+                                        notes = notes,
+                                        isActive = isActive
+                                    ) ?: Supplier(
+                                        name = name,
+                                        contactPerson = contactPerson,
+                                        phone = phone,
+                                        alternatePhone = alternatePhone,
+                                        email = email,
+                                        address = address,
+                                        city = city,
+                                        state = state,
+                                        pincode = pincode,
+                                        gstin = gstin,
+                                        notes = notes,
+                                        isActive = isActive
+                                    )
+                                    onSave(newSupplier)
+                                }
+                            },
+                            enabled = !isLoading && name.isNotBlank() && emailError == null && gstinError == null
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text("Save")
+                        }
+                    }
                 }
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isLoading) {
-                Text("Cancel")
             }
         }
-    )
+    }
 }
+
+@Preview(showBackground = true)
+@Composable
+fun SupplierManagerScreenPreview() {
+    ChaiBethakBarTheme {
+        SupplierManagerScreenContent(
+            onNavigateBack = {},
+            onNavigateToPayments = {},
+            suppliers = listOf(
+                Supplier(
+                    supplierId = "1",
+                    name = "Supreme Chai Suppliers",
+                    contactPerson = "Rahul Sharma",
+                    phone = "9876543210",
+                    city = "Ahmedabad",
+                    gstin = "24AAAAA0000A1Z5",
+                    isActive = true
+                ),
+                Supplier(
+                    supplierId = "2",
+                    name = "Fresh Dairy Farm",
+                    contactPerson = "Amit Patel",
+                    phone = "9123456789",
+                    city = "Gandhinagar",
+                    gstin = "24BBBBB0000B1Z6",
+                    isActive = false
+                )
+            ),
+            searchQuery = "",
+            showActiveOnly = false,
+            isLoading = false,
+            errorMessage = null,
+            successMessage = null,
+            onSearchQueryChange = {},
+            onShowActiveOnlyChange = {},
+            onClearMessages = {},
+            onToggleSupplierActive = { _, _ -> },
+            onSaveSupplier = { _, _ -> }
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun SupplierFormDialogPreview() {
+    ChaiBethakBarTheme {
+        SupplierFormDialog(
+            supplier = Supplier(
+                supplierId = "1",
+                name = "Supreme Chai Suppliers",
+                contactPerson = "Rahul Sharma",
+                phone = "9876543210",
+                city = "Ahmedabad",
+                gstin = "24AAAAA0000A1Z5",
+                isActive = true
+            ),
+            onDismiss = {},
+            onSave = {},
+            isLoading = false
+        )
+    }
+}
+
