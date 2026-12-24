@@ -46,5 +46,23 @@ service cloud.firestore {
       allow read, create, update: if isSignedIn();
       allow delete: if false;
     }
+    match /corporate_customers/{customerId} {
+      allow read, write: if isSignedIn();
+    }
+    match /corporate_deliveries/{deliveryId} {
+      allow read, write: if isSignedIn();
+    }
+    match /corporate_invoices/{invoiceId} {
+      allow read, write: if isSignedIn();
+    }
+    match /corporate_ledger/{entryId} {
+      allow read, write: if isSignedIn();
+    }
+    match /corporate_payments/{paymentId} {
+      allow read, write: if isSignedIn();
+    }
+    match /corporate_schedules/{scheduleId} {
+      allow read, write: if isSignedIn();
+    }
   }
 }

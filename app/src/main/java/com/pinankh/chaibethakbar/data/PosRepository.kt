@@ -107,21 +107,21 @@ class PosRepository private constructor(
     }
 
     fun getActiveOrderFlow(orderId: String): Flow<PosOrder?> = callbackFlow {
-        if (orderId.isBlank()) {
+        val listener = if (orderId.isBlank()) {
             trySend(null)
-            close()
-            return@callbackFlow
-        }
-        val listener = db.collection("orders").document(orderId)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    trySend(null)
-                    return@addSnapshotListener
+            null
+        } else {
+            db.collection("orders").document(orderId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        trySend(null)
+                        return@addSnapshotListener
+                    }
+                    val order = snapshot?.toObject(PosOrder::class.java)
+                    trySend(order)
                 }
-                val order = snapshot?.toObject(PosOrder::class.java)
-                trySend(order)
-            }
-        awaitClose { listener.remove() }
+        }
+        awaitClose { listener?.remove() }
     }
 
     fun getActiveTakeawayOrdersFlow(): Flow<List<PosOrder>> = callbackFlow {
@@ -1168,16 +1168,21 @@ class PosRepository private constructor(
     }
 
     fun observeSupplier(supplierId: String): Flow<Supplier?> = callbackFlow {
-        val listener = db.collection("suppliers").document(supplierId)
-            .addSnapshotListener { snapshot, e ->
-                if (e != null) { close(e); return@addSnapshotListener }
-                if (snapshot != null && snapshot.exists()) {
-                    trySend(snapshot.toObject(Supplier::class.java))
-                } else {
-                    trySend(null)
+        val listener = if (supplierId.isBlank()) {
+            trySend(null)
+            null
+        } else {
+            db.collection("suppliers").document(supplierId)
+                .addSnapshotListener { snapshot, e ->
+                    if (e != null) { close(e); return@addSnapshotListener }
+                    if (snapshot != null && snapshot.exists()) {
+                        trySend(snapshot.toObject(Supplier::class.java))
+                    } else {
+                        trySend(null)
+                    }
                 }
-            }
-        awaitClose { listener.remove() }
+        }
+        awaitClose { listener?.remove() }
     }
 
     suspend fun addSupplier(supplier: Supplier): String {
@@ -1385,33 +1390,43 @@ class PosRepository private constructor(
     }
 
     fun observeSupplierPayments(supplierId: String): Flow<List<com.pinankh.chaibethakbar.model.SupplierPayment>> = callbackFlow {
-        val listener = db.collection("supplier_payments")
-            .whereEqualTo("supplierId", supplierId)
-            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    trySend(emptyList())
-                    return@addSnapshotListener
+        val listener = if (supplierId.isBlank()) {
+            trySend(emptyList())
+            null
+        } else {
+            db.collection("supplier_payments")
+                .whereEqualTo("supplierId", supplierId)
+                .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        trySend(emptyList())
+                        return@addSnapshotListener
+                    }
+                    val payments = snapshot?.toObjects(com.pinankh.chaibethakbar.model.SupplierPayment::class.java) ?: emptyList()
+                    trySend(payments)
                 }
-                val payments = snapshot?.toObjects(com.pinankh.chaibethakbar.model.SupplierPayment::class.java) ?: emptyList()
-                trySend(payments)
-            }
-        awaitClose { listener.remove() }
+        }
+        awaitClose { listener?.remove() }
     }
     
     fun observePurchasesForSupplier(supplierId: String): Flow<List<com.pinankh.chaibethakbar.model.Purchase>> = callbackFlow {
-        val listener = db.collection("purchases")
-            .whereEqualTo("supplierId", supplierId)
-            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    trySend(emptyList())
-                    return@addSnapshotListener
+        val listener = if (supplierId.isBlank()) {
+            trySend(emptyList())
+            null
+        } else {
+            db.collection("purchases")
+                .whereEqualTo("supplierId", supplierId)
+                .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        trySend(emptyList())
+                        return@addSnapshotListener
+                    }
+                    val purchases = snapshot?.toObjects(com.pinankh.chaibethakbar.model.Purchase::class.java) ?: emptyList()
+                    trySend(purchases)
                 }
-                val purchases = snapshot?.toObjects(com.pinankh.chaibethakbar.model.Purchase::class.java) ?: emptyList()
-                trySend(purchases)
-            }
-        awaitClose { listener.remove() }
+        }
+        awaitClose { listener?.remove() }
     }
 
     fun observeAllStockMovements(): Flow<List<com.pinankh.chaibethakbar.model.StockMovement>> = callbackFlow {

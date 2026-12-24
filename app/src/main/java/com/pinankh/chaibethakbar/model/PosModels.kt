@@ -2,6 +2,7 @@ package com.pinankh.chaibethakbar.model
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 data class OutletConfig(
@@ -83,11 +84,19 @@ data class Category(
     val name: String = "",
     val description: String = "",
     val categoryType: String = "MENU", // MENU or INVENTORY
-    val isActive: Boolean = true,
+    @get:PropertyName("isActive") @set:PropertyName("isActive") var isActive: Boolean = true,
     val sortOrder: Int = 0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
-)
+) {
+    @PropertyName("active")
+    fun getActiveField(): Boolean = isActive
+
+    @PropertyName("active")
+    fun setActiveField(value: Boolean) {
+        isActive = value
+    }
+}
 
 data class InventoryItem(
     @DocumentId val inventoryItemId: String = "",
@@ -103,11 +112,19 @@ data class InventoryItem(
     val minimumStockBaseUnits: Long = 0L,
     val openingStockBaseUnits: Long = 0L,
     val defaultPurchaseRatePaise: Long = 0L,
-    val isActive: Boolean = true,
+    @get:PropertyName("isActive") @set:PropertyName("isActive") var isActive: Boolean = true,
     val notes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
-)
+) {
+    @PropertyName("active")
+    fun getActiveField(): Boolean = isActive
+
+    @PropertyName("active")
+    fun setActiveField(value: Boolean) {
+        isActive = value
+    }
+}
 
 data class Supplier(
     @DocumentId val supplierId: String = "",
@@ -122,10 +139,18 @@ data class Supplier(
     val pincode: String = "",
     val gstin: String = "",
     val notes: String = "",
-    val isActive: Boolean = true,
+    @get:PropertyName("isActive") @set:PropertyName("isActive") var isActive: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
-)
+) {
+    @PropertyName("active")
+    fun getActiveField(): Boolean = isActive
+
+    @PropertyName("active")
+    fun setActiveField(value: Boolean) {
+        isActive = value
+    }
+}
 
 data class PurchaseLine(
     val lineId: String = java.util.UUID.randomUUID().toString(),
@@ -223,12 +248,20 @@ data class Recipe(
     val recipeName: String = "",
     val description: String = "",
     val ingredients: List<RecipeIngredient> = emptyList(),
-    val isActive: Boolean = true,
+    @get:PropertyName("isActive") @set:PropertyName("isActive") var isActive: Boolean = true,
     val version: Int = 1,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
     val ownerId: String = ""
-)
+) {
+    @PropertyName("active")
+    fun getActiveField(): Boolean = isActive
+
+    @PropertyName("active")
+    fun setActiveField(value: Boolean) {
+        isActive = value
+    }
+}
 
 data class SupplierPayment(
     @DocumentId val paymentId: String = "",

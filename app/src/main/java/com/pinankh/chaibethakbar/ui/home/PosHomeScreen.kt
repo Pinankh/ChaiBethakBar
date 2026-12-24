@@ -43,7 +43,8 @@ fun PosHomeScreen(
     onNavigateSettings: () -> Unit,
     onNavigateInventory: () -> Unit,
     onNavigateSuppliers: () -> Unit,
-    onNavigatePurchases: () -> Unit
+    onNavigatePurchases: () -> Unit,
+    onNavigateCorporate: () -> Unit
 ) {
     val outletConfig by viewModel.outletConfig.collectAsStateWithLifecycle()
     val tables by viewModel.tables.collectAsStateWithLifecycle()
@@ -70,6 +71,7 @@ fun PosHomeScreen(
         onNavigateInventory = onNavigateInventory,
         onNavigateSuppliers = onNavigateSuppliers,
         onNavigatePurchases = onNavigatePurchases,
+        onNavigateCorporate = onNavigateCorporate,
         onClearError = { viewModel.clearError() },
         onSeedDemoOutlet = { viewModel.seedDemoOutlet() },
         onMarkParcelHandedOver = { viewModel.markParcelHandedOver(it) },
@@ -114,6 +116,7 @@ fun PosHomeScreen(
     onNavigateInventory: () -> Unit,
     onNavigateSuppliers: () -> Unit,
     onNavigatePurchases: () -> Unit,
+    onNavigateCorporate: () -> Unit,
     onClearError: () -> Unit,
     onSeedDemoOutlet: () -> Unit,
     onMarkParcelHandedOver: (String) -> Unit,
@@ -203,6 +206,9 @@ fun PosHomeScreen(
                     }
                     IconButton(onClick = onNavigatePurchases) {
                         Icon(Icons.Default.ShoppingCart, contentDescription = "Purchases")
+                    }
+                    IconButton(onClick = onNavigateCorporate) {
+                        Icon(Icons.Default.Business, contentDescription = "Corporate Customers")
                     }
                     IconButton(onClick = onNavigateMenuTables) {
                         Icon(Icons.Default.RestaurantMenu, contentDescription = "Menu & Tables")
@@ -689,6 +695,7 @@ fun PosHomeScreenPreview() {
             onNavigateInventory = {},
             onNavigateSuppliers = {},
             onNavigatePurchases = {},
+            onNavigateCorporate = {},
             onClearError = {},
             onSeedDemoOutlet = {},
             onMarkParcelHandedOver = {},

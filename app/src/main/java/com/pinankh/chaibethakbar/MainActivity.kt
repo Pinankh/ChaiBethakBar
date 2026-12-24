@@ -15,6 +15,8 @@ import com.pinankh.chaibethakbar.ui.admin.AdminViewModel
 import com.pinankh.chaibethakbar.ui.admin.MenuAndTablesScreen
 import com.pinankh.chaibethakbar.ui.admin.OutletSettingsScreen
 import com.pinankh.chaibethakbar.ui.auth.OutletLoginScreen
+import com.pinankh.chaibethakbar.ui.corporate.CorporateManagerScreen
+import com.pinankh.chaibethakbar.ui.corporate.CorporateViewModel
 import com.pinankh.chaibethakbar.ui.home.HomeViewModel
 import com.pinankh.chaibethakbar.ui.home.PosHomeScreen
 import com.pinankh.chaibethakbar.ui.inventory.InventoryManagerScreen
@@ -41,6 +43,7 @@ sealed class Screen {
     object PurchaseManager : Screen()
     object StockAdjustments : Screen()
     object SupplierPayments : Screen()
+    object CorporateManager : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private val reportsViewModel: ReportsViewModel by viewModels()
     private val inventoryViewModel: InventoryViewModel by viewModels()
     private val supplierViewModel: SupplierViewModel by viewModels()
+    private val corporateViewModel: CorporateViewModel by viewModels()
     private val themeViewModel: ThemeViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,6 +102,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNavigatePurchases = {
                                     currentScreen = Screen.PurchaseManager
+                                },
+                                onNavigateCorporate = {
+                                    currentScreen = Screen.CorporateManager
                                 }
                             )
                         }
@@ -155,6 +162,12 @@ class MainActivity : ComponentActivity() {
                         is Screen.SupplierPayments -> {
                             com.pinankh.chaibethakbar.ui.supplier.SupplierPaymentScreen(
                                 onNavigateBack = { currentScreen = Screen.SupplierManager }
+                            )
+                        }
+                        is Screen.CorporateManager -> {
+                            CorporateManagerScreen(
+                                viewModel = corporateViewModel,
+                                onBack = { currentScreen = Screen.Home }
                             )
                         }
                     }
