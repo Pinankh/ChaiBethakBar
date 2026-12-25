@@ -82,6 +82,10 @@ class CorporateViewModel(application: Application) : AndroidViewModel(applicatio
         .flatMapLatest { id -> repository.observeCorporatePayments(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val selectedCustomerAllocations: StateFlow<List<CorporatePaymentAllocation>> = _selectedCustomerId
+        .flatMapLatest { id -> repository.observeCorporatePaymentAllocations(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val selectedCustomerSchedules: StateFlow<List<CorporateSchedule>> = _selectedCustomerId
         .flatMapLatest { id -> repository.observeCorporateSchedules(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -236,6 +240,57 @@ class CorporateViewModel(application: Application) : AndroidViewModel(applicatio
                 _successMessage.value = "Invoice finalized successfully."
             } catch (e: Exception) {
                 _errorMessage.value = e.localizedMessage ?: "Failed to finalize invoice."
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun recordPayment(payment: CorporatePayment, allocations: List<CorporatePaymentAllocation>, idempotencyKey: String) {
+        if (_isLoading.value) return
+        _isLoading.value = true
+        _errorMessage.value = null
+
+        viewModelScope.launch {
+            try {
+                repository.recordCorporatePayment(payment, allocations, idempotencyKey)
+                _successMessage.value = "Payment successfully recorded and allocated."
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to record payment."
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun allocateCredit(customerId: String, invoiceId: String, allocatePaise: Long, paymentId: String? = null) {
+        if (_isLoading.value) return
+        _isLoading.value = true
+        _errorMessage.value = null
+
+        viewModelScope.launch {
+            try {
+                repository.allocateCorporateCredit(customerId, invoiceId, allocatePaise, paymentId)
+                _successMessage.value = "Credit successfully allocated to invoice."
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to allocate credit."
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun reversePayment(paymentId: String, reason: String = "Administrative reversal") {
+        if (_isLoading.value) return
+        _isLoading.value = true
+        _errorMessage.value = null
+
+        viewModelScope.launch {
+            try {
+                repository.reverseCorporatePayment(paymentId, reason)
+                _successMessage.value = "Payment successfully reversed."
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to reverse payment."
             } finally {
                 _isLoading.value = false
             }

@@ -133,10 +133,22 @@ data class CorporateInvoice(
     val taxPaise: Long = 0L,
     val totalPaise: Long = 0L,
     val paidAmountPaise: Long = 0L,
-    val status: String = "FINALIZED", // FINALIZED, PARTIALLY_PAID, PAID, CANCELLED (Finalized invoices are immutable)
+    val paymentStatus: String = "UNPAID", // UNPAID, PARTIALLY_PAID, PAID
+    val status: String = "FINALIZED", // FINALIZED, CANCELLED
     val notes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     val finalizedAt: Timestamp? = null
+)
+
+data class CorporatePaymentAllocation(
+    @DocumentId val allocationId: String = "",
+    val paymentId: String = "",
+    val customerId: String = "",
+    val invoiceId: String = "",
+    val invoiceNo: String = "",
+    val allocatedPaise: Long = 0L,
+    val allocationDate: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 data class CorporatePayment(
@@ -149,6 +161,7 @@ data class CorporatePayment(
     val referenceNumber: String = "", // Txn reference / Cheque number
     val allocatedInvoiceIds: List<String> = emptyList(),
     val unallocatedCreditPaise: Long = 0L, // Payment exceeding invoice balance becomes customer credit
+    val status: String = "ACTIVE", // ACTIVE, REVERSED
     val notes: String = "",
     val ownerId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null

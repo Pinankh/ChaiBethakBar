@@ -2,6 +2,7 @@
  * Trusted Firebase Cloud Function (Callable) for Corporate Delivery Confirmation.
  *
  * Enforces atomic transaction consistency across:
+ * - Authentication & caller authorization
  * - Delivery status check (DRAFT -> CONFIRMED)
  * - Price snapshot and integer paise calculation verification
  * - Recipe-based inventory ingredient consumption aggregation
@@ -24,12 +25,12 @@ exports.confirmCorporateDelivery = functions.https.onCall(async (data, context) 
     throw new functions.https.HttpsError("unauthenticated", "Authentication required to confirm corporate deliveries.");
   }
 
-  const deliveryId = data.deliveryId;
-  if (!deliveryId || typeof deliveryId !== "string" || deliveryId.isBlank) {
+  const deliveryId = data ? data.deliveryId : null;
+  if (!deliveryId || typeof deliveryId !== "string" || deliveryId.trim() === "") {
     throw new functions.https.HttpsError("invalid-argument", "Valid deliveryId is required.");
   }
 
-  const deliveryRef = db.collection("corporate_deliveries").doc(deliveryId);
+  const deliveryRef = db.collection("corporate_deliveries").doc(deliveryId.trim());
 
   return db.runTransaction(async (transaction) => {
     const deliveryDoc = await transaction.get(deliveryRef);
@@ -41,7 +42,7 @@ exports.confirmCorporateDelivery = functions.https.onCall(async (data, context) 
 
     // Idempotency check: if already confirmed or deducted, return success immediately
     if (delivery.status === "CONFIRMED" || delivery.inventoryDeducted === true) {
-      return { success: true, message: "Delivery already confirmed (Idempotent response)." };
+      return { success: true, message: "Delivery already confirmed (Idempotent response).", deliveryId: delivery.deliveryId };
     }
 
     if (delivery.status !== "DRAFT") {
@@ -53,7 +54,7 @@ exports.confirmCorporateDelivery = functions.https.onCall(async (data, context) 
       throw new functions.https.HttpsError("invalid-argument", "At least one positive delivered quantity is required.");
     }
 
-    // 2. Fetch active recipes and inventory items
+    // 2. Fetch active recipes
     const recipesSnap = await db.collection("recipes").get();
     const recipesMap = {};
     recipesSnap.forEach((doc) => {
@@ -71,7 +72,7 @@ exports.confirmCorporateDelivery = functions.https.onCall(async (data, context) 
       if (deliveredQty <= 0) continue;
 
       const recipe = recipesMap[item.menuItemId];
-      if (recipe && recipe.isActive) {
+      if (recipe && (recipe.isActive === undefined || recipe.isActive === true)) {
         const ingredients = recipe.ingredients || [];
         for (const ing of ingredients) {
           const consumed = (ing.quantityBaseUnits || 0) * deliveredQty;
@@ -83,10 +84,10 @@ exports.confirmCorporateDelivery = functions.https.onCall(async (data, context) 
           recipeContributionsMap[ing.inventoryItemId].push({
             menuItemId: item.menuItemId,
             menuItemName: item.menuItemNameSnapshot || "",
-            recipeId: recipe.recipeId,
+            recipeId: recipe.recipeId || "",
             recipeVersion: recipe.version || 1,
             orderedMenuQty: deliveredQty,
-            ingredientQtyPerUnit: ing.quantityBaseUnits,
+            ingredientQtyPerUnit: ing.quantityBaseUnits || 0,
             totalContributionBaseUnits: consumed,
             baseUnit: ing.baseUnitSnapshot || "",
           });
@@ -124,13 +125,13 @@ exports.confirmCorporateDelivery = functions.https.onCall(async (data, context) 
       });
     }
 
-    // 4. Create financial ledger entry (DEBIT_DELIVERY)
+    // 4. Create financial ledger entry (DEBIT_DELIVERY) - exactly once
     const entryId = `le_corp_${deliveryId}`;
     const ledgerRef = db.collection("corporate_ledger").doc(entryId);
     transaction.set(ledgerRef, {
       entryId: entryId,
       customerId: delivery.customerId,
-      entryDate: delivery.deliveryDate,
+      entryDate: delivery.deliveryDate || new Date().toISOString().split("T")[0],
       entryType: "DEBIT_DELIVERY",
       referenceId: delivery.deliveryId,
       referenceNumber: delivery.deliveryId,

@@ -1,7 +1,7 @@
 package com.pinankh.chaibethakbar.ui.corporate
 
-import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -58,16 +57,12 @@ fun CorporateManagerScreen(
     val selectedPayments by viewModel.selectedCustomerPayments.collectAsStateWithLifecycle()
     val selectedSchedules by viewModel.selectedCustomerSchedules.collectAsStateWithLifecycle()
 
-    val context = LocalContext.current
-
     LaunchedEffect(errorMessage, successMessage) {
         errorMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             snackbarHostState.showSnackbar(it, duration = SnackbarDuration.Short)
             viewModel.clearMessages()
         }
         successMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             snackbarHostState.showSnackbar(it, duration = SnackbarDuration.Short)
             viewModel.clearMessages()
         }
@@ -76,7 +71,7 @@ fun CorporateManagerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Corporate Customer, Schedule, Delivery & Billing Hub") },
+                title = { Text("Corporate Customer, Schedule, Delivery & Payment Hub") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -157,7 +152,7 @@ fun CorporateManagerScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
                         Text("No corporate companies found.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Add a corporate company to begin managing schedules, deliveries, and monthly billing.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Add a corporate company to begin managing schedules, deliveries, invoices, and payments.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else {
@@ -590,6 +585,11 @@ fun CorporateCustomerDetailDialog(
     var showGenerateInvoiceDialog by remember { mutableStateOf(false) }
     var viewingInvoice by remember { mutableStateOf<CorporateInvoice?>(null) }
 
+    var showRecordPaymentDialog by remember { mutableStateOf(false) }
+    var paymentToReverse by remember { mutableStateOf<CorporatePayment?>(null) }
+    var reversalReason by remember { mutableStateOf("Administrative reversal") }
+    var paymentToAllocateCredit by remember { mutableStateOf<CorporatePayment?>(null) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -622,7 +622,7 @@ fun CorporateCustomerDetailDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Customer ID: ${customer.customerId} • Schedules: ${schedules.size} • Invoices: ${invoices.size}",
+                            text = "Customer ID: ${customer.customerId} • Invoices: ${invoices.size} • Payments: ${payments.size}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -781,8 +781,44 @@ fun CorporateCustomerDetailDialog(
                         }
                     }
 
-                    // 5. Payments & Ledger Section
-                    SectionHeader("Account Ledger & Payments (${ledger.size})")
+                    // 5. Payments & Collection Section
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeader("Corporate Payments & Collection (${payments.size})")
+                        Button(
+                            onClick = { showRecordPaymentDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Record Payment")
+                        }
+                    }
+
+                    if (payments.isEmpty()) {
+                        Text("No payment records found. Record a payment received from this corporate customer.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            for (payment in payments) {
+                                PaymentCard(
+                                    payment = payment,
+                                    onReverseClick = {
+                                        paymentToReverse = payment
+                                        reversalReason = "Administrative reversal"
+                                    },
+                                    onAllocateClick = {
+                                        paymentToAllocateCredit = payment
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // 6. Account Ledger Section
+                    SectionHeader("Account Ledger (${ledger.size})")
                     if (ledger.isEmpty()) {
                         Text("No ledger entries found.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
@@ -855,11 +891,134 @@ fun CorporateCustomerDetailDialog(
         )
     }
 
+    if (showRecordPaymentDialog) {
+        RecordPaymentDialog(
+            customer = customer,
+            invoices = invoices.filter { it.status == "FINALIZED" && it.paymentStatus != "PAID" },
+            viewModel = viewModel,
+            onDismiss = { showRecordPaymentDialog = false },
+            onRecorded = { showRecordPaymentDialog = false }
+        )
+    }
+
     if (viewingInvoice != null) {
         InvoiceDetailDialog(
             invoice = viewingInvoice!!,
             customer = customer,
             onDismiss = { viewingInvoice = null }
+        )
+    }
+
+    if (paymentToReverse != null) {
+        val p = paymentToReverse!!
+        AlertDialog(
+            onDismissRequest = { paymentToReverse = null },
+            title = { Text("Confirm Payment Reversal") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Are you sure you want to reverse payment of ${p.amountPaise.toRupees()} dated ${p.paymentDate}? This will restore invoice balances.")
+                    OutlinedTextField(
+                        value = reversalReason,
+                        onValueChange = { reversalReason = it },
+                        label = { Text("Reversal Reason") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.reversePayment(p.paymentId, reversalReason)
+                        paymentToReverse = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Reverse Payment")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { paymentToReverse = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (paymentToAllocateCredit != null) {
+        val p = paymentToAllocateCredit!!
+        val unpaidInvoices = invoices.filter { it.status == "FINALIZED" && it.paymentStatus != "PAID" }
+        var selectedInvId by remember { mutableStateOf(unpaidInvoices.firstOrNull()?.invoiceId ?: "") }
+        var allocAmountRupeesStr by remember { mutableStateOf("") }
+        var allocError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { paymentToAllocateCredit = null },
+            title = { Text("Allocate Credit to Invoice") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Available Credit: ${p.unallocatedCreditPaise.toRupees()}", fontWeight = FontWeight.Bold)
+                    if (unpaidInvoices.isEmpty()) {
+                        Text("No unpaid finalized invoices available for allocation.", color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text("Select Invoice:")
+                        for (inv in unpaidInvoices) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedInvId = inv.invoiceId }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = (selectedInvId == inv.invoiceId), onClick = { selectedInvId = inv.invoiceId })
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("#${inv.invoiceNo} (Outstanding: ${(inv.totalPaise - inv.paidAmountPaise).toRupees()})")
+                            }
+                        }
+                        OutlinedTextField(
+                            value = allocAmountRupeesStr,
+                            onValueChange = { allocAmountRupeesStr = it; allocError = null },
+                            label = { Text("Allocation Amount (₹)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (allocError != null) {
+                            Text(allocError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (unpaidInvoices.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            val r = allocAmountRupeesStr.toDoubleOrNull() ?: 0.0
+                            val paise = (r * 100).toLong()
+                            val selectedInv = unpaidInvoices.find { it.invoiceId == selectedInvId }
+                            val avail = p.unallocatedCreditPaise
+                            val outstanding = if (selectedInv != null) selectedInv.totalPaise - selectedInv.paidAmountPaise else 0L
+
+                            if (selectedInv == null) {
+                                allocError = "Please select an invoice."
+                            } else if (paise <= 0L) {
+                                allocError = "Amount must be greater than zero."
+                            } else if (paise > avail) {
+                                allocError = "Exceeds available credit (${avail.toRupees()})."
+                            } else if (paise > outstanding) {
+                                allocError = "Exceeds invoice outstanding balance (${outstanding.toRupees()})."
+                            } else {
+                                viewModel.allocateCredit(customer.customerId, selectedInv.invoiceId, paise, p.paymentId)
+                                paymentToAllocateCredit = null
+                            }
+                        }
+                    ) {
+                        Text("Confirm Allocation")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { paymentToAllocateCredit = null }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }
@@ -1105,7 +1264,7 @@ fun InvoiceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Deliveries included: ${invoice.deliveryIds.size} | Subtotal: ${invoice.subtotalPaise.toRupees()} | Tax: ${invoice.taxPaise.toRupees()}",
+                    text = "Deliveries: ${invoice.deliveryIds.size} | Paid: ${invoice.paidAmountPaise.toRupees()} | Status: ${invoice.paymentStatus}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1136,6 +1295,306 @@ fun InvoiceCard(
                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Finalize Invoice")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PaymentCard(
+    payment: CorporatePayment,
+    onReverseClick: (() -> Unit)? = null,
+    onAllocateClick: (() -> Unit)? = null
+) {
+    val isReversed = payment.status == "REVERSED"
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isReversed)
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.15f)
+            else
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Payment Date: ${payment.paymentDate} (${payment.paymentMode})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isReversed) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.error,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = "REVERSED",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onError,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = payment.amountPaise.toRupees(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isReversed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (payment.referenceNumber.isNotBlank()) {
+                Text("Ref / Cheque: ${payment.referenceNumber}", style = MaterialTheme.typography.bodySmall)
+            }
+
+            Text(
+                text = "Allocated Invoices: ${payment.allocatedInvoiceIds.size} | Unallocated Credit: ${payment.unallocatedCreditPaise.toRupees()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (payment.notes.isNotBlank()) {
+                Text("Notes: ${payment.notes}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            if (!isReversed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (payment.unallocatedCreditPaise > 0L && onAllocateClick != null) {
+                        TextButton(onClick = onAllocateClick) {
+                            Icon(Icons.Default.AddCard, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Allocate Credit")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    if (onReverseClick != null) {
+                        OutlinedButton(
+                            onClick = onReverseClick,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Reverse Payment")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RecordPaymentDialog(
+    customer: CorporateCustomer,
+    invoices: List<CorporateInvoice>,
+    viewModel: CorporateViewModel,
+    onDismiss: () -> Unit,
+    onRecorded: () -> Unit
+) {
+    var paymentDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var amountRupeesStr by remember { mutableStateOf("") }
+    var paymentMode by remember { mutableStateOf("CASH") }
+    var referenceNumber by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+
+    val allocationsMap = remember { mutableStateMapOf<String, String>() }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.width(700.dp).fillMaxHeight(0.9f).padding(24.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text("Record Corporate Payment", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Customer: ${customer.companyName}", style = MaterialTheme.typography.bodyMedium)
+
+                if (validationError != null) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                        Text(validationError!!, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = amountRupeesStr,
+                            onValueChange = { amountRupeesStr = it },
+                            label = { Text("Amount Received (₹) *") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = paymentDate,
+                            onValueChange = { paymentDate = it },
+                            label = { Text("Payment Date (YYYY-MM-DD)") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        var expandedMode by remember { mutableStateOf(false) }
+                        ExposedDropdownMenuBox(expanded = expandedMode, onExpandedChange = { expandedMode = it }, modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = paymentMode,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Payment Mode") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedMode) },
+                                modifier = Modifier.fillMaxWidth().menuAnchor()
+                            )
+                            ExposedDropdownMenu(expanded = expandedMode, onDismissRequest = { expandedMode = false }) {
+                                DropdownMenuItem(text = { Text("CASH") }, onClick = { paymentMode = "CASH"; expandedMode = false })
+                                DropdownMenuItem(text = { Text("ONLINE") }, onClick = { paymentMode = "ONLINE"; expandedMode = false })
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = referenceNumber,
+                            onValueChange = { referenceNumber = it },
+                            label = { Text("Txn / Ref Number (Optional)") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes (Optional)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    HorizontalDivider()
+
+                    Text("Invoice Allocations (Optional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+
+                    if (invoices.isEmpty()) {
+                        Text("No unpaid finalized invoices found. Payment will be stored as unallocated customer credit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        for (inv in invoices) {
+                            val outstanding = inv.totalPaise - inv.paidAmountPaise
+                            val allocStr = allocationsMap[inv.invoiceId] ?: ""
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Invoice #${inv.invoiceNo} (${inv.billingMonth})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                        Text("Outstanding: ${outstanding.toRupees()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+
+                                    OutlinedTextField(
+                                        value = allocStr,
+                                        onValueChange = { allocationsMap[inv.invoiceId] = it },
+                                        label = { Text("Allocate (₹)") },
+                                        modifier = Modifier.width(130.dp),
+                                        singleLine = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val amtRupees = amountRupeesStr.toDoubleOrNull() ?: 0.0
+                            if (amtRupees <= 0.0) {
+                                validationError = "Payment amount must be greater than zero."
+                                return@Button
+                            }
+                            val amountPaise = (amtRupees * 100).toLong()
+
+                            val allocations = mutableListOf<CorporatePaymentAllocation>()
+                            var totalAllocatedPaise = 0L
+
+                            for ((invId, allocStr) in allocationsMap) {
+                                val allocRupees = allocStr.toDoubleOrNull() ?: 0.0
+                                if (allocRupees > 0.0) {
+                                    val allocPaise = (allocRupees * 100).toLong()
+                                    val inv = invoices.find { it.invoiceId == invId }
+                                    if (inv != null) {
+                                        val outstanding = inv.totalPaise - inv.paidAmountPaise
+                                        if (allocPaise > outstanding) {
+                                            validationError = "Allocation for Invoice #${inv.invoiceNo} exceeds outstanding balance."
+                                            return@Button
+                                        }
+                                    }
+                                    totalAllocatedPaise += allocPaise
+                                    allocations.add(
+                                        CorporatePaymentAllocation(
+                                            invoiceId = invId,
+                                            invoiceNo = invoices.find { it.invoiceId == invId }?.invoiceNo ?: "",
+                                            allocatedPaise = allocPaise,
+                                            allocationDate = paymentDate.ifBlank { LocalDate.now().toString() }
+                                        )
+                                    )
+                                }
+                            }
+
+                            if (totalAllocatedPaise > amountPaise) {
+                                validationError = "Total allocated amount cannot exceed received payment amount."
+                                return@Button
+                            }
+
+                            val payment = CorporatePayment(
+                                customerId = customer.customerId,
+                                customerNameSnapshot = customer.companyName,
+                                amountPaise = amountPaise,
+                                paymentMode = paymentMode,
+                                paymentDate = paymentDate.ifBlank { LocalDate.now().toString() },
+                                referenceNumber = referenceNumber.trim(),
+                                notes = notes.trim()
+                            )
+
+                            val idempotencyKey = java.util.UUID.randomUUID().toString()
+                            viewModel.recordPayment(payment, allocations, idempotencyKey)
+                            onRecorded()
+                        }
+                    ) {
+                        Text("Confirm Payment")
                     }
                 }
             }
@@ -1252,6 +1711,8 @@ fun InvoiceDetailDialog(
                             DetailRow("Billing Address", customer.billingAddress)
                             DetailRow("GSTIN", customer.gstin.ifBlank { "N/A" })
                             DetailRow("Status", invoice.status)
+                            DetailRow("Payment Status", invoice.paymentStatus)
+                            DetailRow("Paid Amount", invoice.paidAmountPaise.toRupees())
                             DetailRow("Source Deliveries Count", invoice.deliveryIds.size.toString())
                         }
                     }

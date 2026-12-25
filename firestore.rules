@@ -50,19 +50,42 @@ service cloud.firestore {
       allow read, write: if isSignedIn();
     }
     match /corporate_deliveries/{deliveryId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+                    && request.resource.data.status == "DRAFT"
+                    && request.resource.data.inventoryDeducted == false;
+      allow update: if isSignedIn()
+                    && resource.data.status == "DRAFT"
+                    && request.resource.data.status == "DRAFT"
+                    && request.resource.data.inventoryDeducted == false;
+      allow delete: if isSignedIn() && resource.data.status == "DRAFT";
     }
     match /corporate_invoices/{invoiceId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.status == "DRAFT";
+      allow update: if isSignedIn()
+                    && resource.data.status == "DRAFT"
+                    && request.resource.data.status == "DRAFT";
+      allow delete: if false; // Finalized invoices are strictly immutable
     }
     match /corporate_ledger/{entryId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow create, update, delete: if false; // Trusted backend / Cloud Function only
     }
     match /corporate_payments/{paymentId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow create, update, delete: if false; // Trusted backend / Cloud Function only
+    }
+    match /corporate_payment_allocations/{allocationId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false; // Trusted backend / Cloud Function only
     }
     match /corporate_schedules/{scheduleId} {
       allow read, write: if isSignedIn();
+    }
+    match /idempotency_keys/{keyId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false; // Trusted backend only
     }
   }
 }

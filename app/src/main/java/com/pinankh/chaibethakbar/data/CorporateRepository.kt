@@ -27,8 +27,10 @@ class CorporateRepository private constructor(
     private val invoicesCollection = db.collection("corporate_invoices")
     private val ledgerCollection = db.collection("corporate_ledger")
     private val paymentsCollection = db.collection("corporate_payments")
+    private val paymentAllocationsCollection = db.collection("corporate_payment_allocations")
     private val schedulesCollection = db.collection("corporate_schedules")
     private val menuItemsCollection = db.collection("menu_items")
+    private val idempotencyCollection = db.collection("idempotency_keys")
 
     private fun DocumentSnapshot.toCorporateCustomer(): CorporateCustomer? {
         if (!exists()) return null
@@ -151,6 +153,25 @@ class CorporateRepository private constructor(
                     }
                     val list = snapshot?.toObjects(CorporatePayment::class.java) ?: emptyList()
                     trySend(list.sortedByDescending { it.paymentDate })
+                }
+        }
+        awaitClose { listener?.remove() }
+    }
+
+    fun observeCorporatePaymentAllocations(customerId: String): Flow<List<CorporatePaymentAllocation>> = callbackFlow {
+        val listener = if (customerId.isBlank()) {
+            trySend(emptyList())
+            null
+        } else {
+            paymentAllocationsCollection
+                .whereEqualTo("customerId", customerId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        trySend(emptyList())
+                        return@addSnapshotListener
+                    }
+                    val list = snapshot?.toObjects(CorporatePaymentAllocation::class.java) ?: emptyList()
+                    trySend(list.sortedByDescending { it.allocationDate })
                 }
         }
         awaitClose { listener?.remove() }
@@ -335,111 +356,11 @@ class CorporateRepository private constructor(
     suspend fun confirmCorporateDelivery(deliveryId: String) {
         if (deliveryId.isBlank()) throw IllegalArgumentException("Delivery ID is required.")
 
-        val deliveryDoc = deliveriesCollection.document(deliveryId).get().await()
-        val delivery = deliveryDoc.toObject(CorporateDelivery::class.java)
-            ?: throw IllegalStateException("Delivery not found.")
-
-        if (delivery.status == "CONFIRMED" || delivery.inventoryDeducted) return
-
-        if (delivery.items.none { it.deliveredQty > 0 }) {
-            throw IllegalArgumentException("At least one positive delivered quantity is required for confirmation.")
-        }
-
-        // Fetch active recipes
-        val recipesSnapshot = db.collection("recipes").get().await()
-        val recipesMap = recipesSnapshot.toObjects(Recipe::class.java).associateBy { it.menuItemId }
-
-        // Aggregate ingredient consumption
-        val ingredientConsumption = mutableMapOf<String, Long>()
-        val recipeContributionsMap = mutableMapOf<String, MutableList<RecipeContribution>>()
-
-        for (item in delivery.items) {
-            if (item.deliveredQty <= 0) continue
-            val recipe = recipesMap[item.menuItemId]
-            if (recipe != null && recipe.isActive) {
-                for (ing in recipe.ingredients) {
-                    val consumed = ing.quantityBaseUnits * item.deliveredQty
-                    ingredientConsumption[ing.inventoryItemId] = (ingredientConsumption[ing.inventoryItemId] ?: 0L) + consumed
-
-                    val contribution = RecipeContribution(
-                        menuItemId = item.menuItemId,
-                        menuItemName = item.menuItemNameSnapshot,
-                        recipeId = recipe.recipeId,
-                        recipeVersion = recipe.version,
-                        orderedMenuQty = item.deliveredQty,
-                        ingredientQtyPerUnit = ing.quantityBaseUnits,
-                        totalContributionBaseUnits = consumed,
-                        baseUnit = ing.baseUnitSnapshot
-                    )
-                    recipeContributionsMap.getOrPut(ing.inventoryItemId) { mutableListOf() }.add(contribution)
-                }
-            }
-        }
-
-        // Execute atomic transaction
-        db.runTransaction { transaction ->
-            val freshDeliveryDoc = transaction.get(deliveriesCollection.document(deliveryId))
-            val freshDelivery = freshDeliveryDoc.toObject(CorporateDelivery::class.java)
-                ?: throw IllegalStateException("Delivery not found.")
-
-            if (freshDelivery.status == "CONFIRMED" || freshDelivery.inventoryDeducted) {
-                return@runTransaction
-            }
-
-            // Deduct inventory and create stock movements
-            for ((invId, consumedBaseUnits) in ingredientConsumption) {
-                val invRef = db.collection("inventory_items").document(invId)
-                val invSnap = transaction.get(invRef)
-                val invItem = invSnap.toObject(InventoryItem::class.java)
-                val currentStock = invItem?.currentStockBaseUnits ?: 0L
-                val newStock = currentStock - consumedBaseUnits
-
-                transaction.update(invRef, "currentStockBaseUnits", newStock)
-
-                val movementId = "corpsaleout_${deliveryId}_$invId"
-                val movementRef = db.collection("stock_movements").document(movementId)
-                val movement = StockMovement(
-                    movementId = movementId,
-                    inventoryItemId = invId,
-                    movementType = "SALE_OUT",
-                    quantityBaseUnits = consumedBaseUnits,
-                    itemSnapshotName = invItem?.name ?: "",
-                    baseUnit = invItem?.baseUnit ?: "",
-                    reason = "Corporate Delivery Confirmation (${freshDelivery.customerNameSnapshot})",
-                    referenceNumber = freshDelivery.deliveryId,
-                    orderId = freshDelivery.deliveryId,
-                    contributions = recipeContributionsMap[invId] ?: emptyList()
-                )
-                transaction.set(movementRef, movement)
-            }
-
-            // Create financial ledger entry
-            val entryId = "le_corp_${deliveryId}"
-            val ledgerRef = db.collection("corporate_ledger").document(entryId)
-            val ledgerEntry = CorporateLedgerEntry(
-                entryId = entryId,
-                customerId = freshDelivery.customerId,
-                entryDate = freshDelivery.deliveryDate,
-                entryType = "DEBIT_DELIVERY",
-                referenceId = freshDelivery.deliveryId,
-                referenceNumber = freshDelivery.deliveryId,
-                debitPaise = freshDelivery.totalPaise,
-                creditPaise = 0L,
-                runningBalancePaise = freshDelivery.totalPaise,
-                notes = "Corporate Delivery Confirmed (${freshDelivery.items.size} items)"
-            )
-            transaction.set(ledgerRef, ledgerEntry)
-
-            // Update delivery status
-            transaction.update(
-                deliveriesCollection.document(deliveryId),
-                mapOf(
-                    "status" to "CONFIRMED",
-                    "inventoryDeducted" to true,
-                    "confirmedAt" to com.google.firebase.Timestamp.now()
-                )
-            )
-        }.await()
+        val data = mapOf("deliveryId" to deliveryId)
+        com.google.firebase.functions.FirebaseFunctions.getInstance()
+            .getHttpsCallable("confirmCorporateDelivery")
+            .call(data)
+            .await()
     }
 
     suspend fun generateMonthlyInvoice(customerId: String, billingMonth: String): String {
@@ -537,43 +458,84 @@ class CorporateRepository private constructor(
     suspend fun finalizeInvoice(invoiceId: String) {
         if (invoiceId.isBlank()) throw IllegalArgumentException("Invoice ID is required.")
 
-        db.runTransaction { transaction ->
-            val invoiceRef = invoicesCollection.document(invoiceId)
-            val invSnap = transaction.get(invoiceRef)
-            val invoice = invSnap.toObject(CorporateInvoice::class.java)
-                ?: throw IllegalStateException("Invoice not found.")
+        val data = mapOf("invoiceId" to invoiceId)
+        com.google.firebase.functions.FirebaseFunctions.getInstance()
+            .getHttpsCallable("finalizeCorporateInvoice")
+            .call(data)
+            .await()
+    }
 
-            if (invoice.status == "FINALIZED") {
-                return@runTransaction
-            }
-            if (invoice.status != "DRAFT") {
-                throw IllegalStateException("Only DRAFT invoices can be finalized.")
-            }
+    suspend fun allocateCorporateCredit(
+        customerId: String,
+        invoiceId: String,
+        allocatePaise: Long,
+        paymentId: String? = null
+    ) {
+        if (customerId.isBlank() || invoiceId.isBlank()) {
+            throw IllegalArgumentException("Customer ID and Invoice ID are required.")
+        }
+        if (allocatePaise <= 0L) {
+            throw IllegalArgumentException("Allocation amount must be greater than zero.")
+        }
+        val data = mapOf(
+            "customerId" to customerId,
+            "invoiceId" to invoiceId,
+            "allocatePaise" to allocatePaise,
+            "paymentId" to (paymentId ?: "credit_allocation")
+        )
+        com.google.firebase.functions.FirebaseFunctions.getInstance()
+            .getHttpsCallable("allocateCorporateCredit")
+            .call(data)
+            .await()
+    }
 
-            transaction.update(
-                invoiceRef,
+    suspend fun reverseCorporatePayment(
+        paymentId: String,
+        reason: String = "Administrative reversal"
+    ) {
+        if (paymentId.isBlank()) {
+            throw IllegalArgumentException("Payment ID is required for reversal.")
+        }
+        val data = mapOf(
+            "paymentId" to paymentId,
+            "reason" to reason
+        )
+        com.google.firebase.functions.FirebaseFunctions.getInstance()
+            .getHttpsCallable("reverseCorporatePayment")
+            .call(data)
+            .await()
+    }
+
+    suspend fun recordCorporatePayment(
+        payment: CorporatePayment,
+        allocations: List<CorporatePaymentAllocation>,
+        idempotencyKey: String
+    ) {
+        if (payment.customerId.isBlank()) throw IllegalArgumentException("Customer ID is required.")
+        if (payment.amountPaise <= 0L) throw IllegalArgumentException("Payment amount must be greater than zero.")
+        if (idempotencyKey.isBlank()) throw IllegalArgumentException("Idempotency key is required.")
+
+        val data = mapOf(
+            "customerId" to payment.customerId,
+            "amountPaise" to payment.amountPaise,
+            "paymentMode" to payment.paymentMode,
+            "paymentDate" to payment.paymentDate,
+            "referenceNumber" to payment.referenceNumber,
+            "notes" to payment.notes,
+            "allocations" to allocations.map {
                 mapOf(
-                    "status" to "FINALIZED",
-                    "finalizedAt" to com.google.firebase.Timestamp.now()
+                    "invoiceId" to it.invoiceId,
+                    "invoiceNo" to it.invoiceNo,
+                    "allocatedPaise" to it.allocatedPaise
                 )
-            )
+            },
+            "idempotencyKey" to idempotencyKey
+        )
 
-            val entryId = "le_inv_${invoiceId}"
-            val ledgerRef = ledgerCollection.document(entryId)
-            val infoEntry = CorporateLedgerEntry(
-                entryId = entryId,
-                customerId = invoice.customerId,
-                entryDate = java.time.LocalDate.now().toString(),
-                entryType = "INFO_INVOICE",
-                referenceId = invoice.invoiceId,
-                referenceNumber = invoice.invoiceNo,
-                debitPaise = 0L,
-                creditPaise = 0L,
-                runningBalancePaise = 0L,
-                notes = "Monthly Invoice Finalized #${invoice.invoiceNo} (${invoice.billingMonth})"
-            )
-            transaction.set(ledgerRef, infoEntry)
-        }.await()
+        com.google.firebase.functions.FirebaseFunctions.getInstance()
+            .getHttpsCallable("recordCorporatePayment")
+            .call(data)
+            .await()
     }
 
     suspend fun getActiveMenuItems(): List<MenuItem> {
